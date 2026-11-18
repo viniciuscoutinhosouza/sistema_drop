@@ -914,9 +914,9 @@ async function shareExternalLink() {
   try {
     const { data } = await api.post(`/separation/carts/${activeCart.value.id}/public-link`)
     const url = `${window.location.origin}${data.path}`
-    try { await navigator.clipboard.writeText(url); toast.success('Link externo copiado para a área de transferência') }
+    try { await navigator.clipboard.writeText(url); toast.success('Link externo copiado (expira em 24h)') }
     catch { toast.info(`Link externo: ${url}`) }
-    window.prompt('Link externo da gaiola (copie e envie ao galpão):', url)
+    window.prompt('Link externo da gaiola (expira em 24h — copie e envie ao galpão):', url)
   } catch (e) { toast.error(e.response?.data?.detail || 'Erro ao gerar o link externo') }
   finally { sharingLink.value = false }
 }

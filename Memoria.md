@@ -6,6 +6,25 @@
 
 ---
 
+## 2026-11-18 10:45 — ESCOL — Link externo da gaiola expira em 24h (Fase 2 do pedido do dono) — ⏳ NÃO deployado
+
+**Dono (fase 2 de 3):** "Endurecer o link externo para 24hs de tempo." O link externo da gaiola
+(`public_token`, sem login) não expirava.
+
+**Entregue:** coluna `picking_carts.public_token_expires_at` (migration 191, `TIMESTAMP WITH TIME ZONE`).
+`generate_cart_public_link` carimba `agora+24h` a cada geração e rotaciona o token se ausente/expirado;
+`revoke` zera token+expiração; `_cart_by_token` (**ponto único** por onde passam TODOS os endpoints
+públicos) recusa token sem carimbo (legado) ou vencido → 404 "Link expirado" (`ensure_aware` nas
+comparações). Front: "expira em 24h" + tela de link inválido/expirado.
+
+**quality-guardian: 1 CRÍTICO corrigido** — a coluna tinha nascido `TIMESTAMP` (naive) e era comparada a
+`datetime.now(UTC)` (aware) → `TypeError` que quebraria o link 100% em produção (passava no pytest local
+que não cobre expiry). Virou `WITH TIME ZONE` + `ensure_aware` defensivo. Choke point único confirmado;
+rotação sem janela de 2 tokens; legado=expirado. Compila + build front OK. **Migration 191 NÃO rodada em
+produção.** Follow-up: teste unitário de expiração (precisa Oracle).
+
+---
+
 ## 2026-11-18 10:22 — ESCOL — QZ Tray Fase 2: impressão silenciosa por certificado (ADR-0042) — ⏳ NÃO deployado
 
 **Dono:** "Implemente em fases: 1. QZ Tray 2. Endurecer o link externo (24h) 3. revisão das Pendências Fiscais."

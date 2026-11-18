@@ -4,6 +4,17 @@
 
 ---
 
+## 2026-11-18 — feat(separacao): link externo da gaiola expira em 24h (endurecimento)
+
+- Coluna `picking_carts.public_token_expires_at` (migration 191, `TIMESTAMP WITH TIME ZONE`).
+- `generate_cart_public_link` carimba `agora+24h` a cada geração e rotaciona o token se ausente/expirado;
+  `revoke` zera token + expiração. `_cart_by_token` (ponto único de todos os endpoints públicos) recusa
+  token sem carimbo (legado) ou vencido → 404 "Link expirado". `ensure_aware` nas comparações (defesa
+  naive→UTC). Front: mensagens "expira em 24h" + tela de link inválido/expirado.
+- quality-guardian: 1 CRÍTICO corrigido (coluna era `TIMESTAMP` naive comparada a `now(UTC)` aware →
+  `TypeError` quebraria o link; virou `WITH TIME ZONE` + `ensure_aware`). Choke point único confirmado.
+  **Migration 191 ainda NÃO rodada em produção.** Follow-up: teste unitário de expiração (precisa Oracle).
+
 ## 2026-11-18 — feat(separacao): QZ Tray Fase 2 — impressão silenciosa por certificado (ADR-0042)
 
 - **Silêncio total desde o 1º print:** o site assina as requisições do QZ com um certificado que o QZ

@@ -19,6 +19,7 @@ from database import get_db
 from models.order import Order
 from models.picking import PickingCart, PickingCartOrder
 from routers import separation as sep
+from services.datetime_br import ensure_aware
 
 router = APIRouter()
 
@@ -33,6 +34,12 @@ async def _cart_by_token(token: str, db: AsyncSession) -> PickingCart:
     ).scalar_one_or_none()
     if not cart:
         raise HTTPException(status_code=404, detail="Link inválido ou revogado")
+    # Expiração do link (24h, migration 191): token sem carimbo (legado) ou vencido → recusa.
+    # ensure_aware trata naive como UTC (defesa contra driver devolver TIMESTAMP naive).
+    # O front reconhece "Link" no detail e mostra a tela de link inválido/expirado.
+    exp = ensure_aware(cart.public_token_expires_at)
+    if not exp or exp <= datetime.now(UTC):
+        raise HTTPException(status_code=404, detail="Link expirado — peça um novo ao responsável")
     return cart
 
 

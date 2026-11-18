@@ -4,8 +4,8 @@
 
     <div v-else-if="notFound" class="text-center p-5">
       <i class="fas fa-unlink fa-3x text-muted mb-3"></i>
-      <h4>Link inválido ou revogado</h4>
-      <p class="text-muted">Peça um novo link ao responsável pela gaiola.</p>
+      <h4>Link inválido, revogado ou expirado</h4>
+      <p class="text-muted">O link externo expira em 24h. Peça um novo ao responsável pela gaiola.</p>
     </div>
 
     <div v-else class="container-fluid py-3">

@@ -24,6 +24,8 @@ class PickingCart(Base):
     delivered_at = Column(TIMESTAMP(timezone=True))
     # Link externo (sem login) a ESTA gaiola — galpão que despacha sem acesso ao sistema (migration 187).
     public_token = Column(String(64), nullable=True)
+    # Expiração do link externo (migration 191) — 24h a partir da geração; NULL/passado = expirado.
+    public_token_expires_at = Column(TIMESTAMP(timezone=True))
 
     orders = relationship(
         "PickingCartOrder", back_populates="cart", cascade="all, delete-orphan"

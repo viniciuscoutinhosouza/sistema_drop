@@ -16,7 +16,7 @@ import io as _io
 import logging
 import re as _re
 import zipfile as _zipfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
@@ -43,6 +43,7 @@ from routers.orders import _extract_nfe_fields, _ml_nfe_url  # noqa: E402
 from services import ml_service as _ml
 from services import picking_service as ps
 from services.data_scope import is_global
+from services.datetime_br import ensure_aware
 from services.file_naming import TIPO_DANFE, order_download_filename, slugify_name
 from services.label_meta import build_orders_label_meta as _order_labels_meta
 from services.label_meta import resolve_item_base as _resolve_base
@@ -439,6 +440,10 @@ def _ser_cart(cart: PickingCart) -> dict:
         "delivered_at": cart.delivered_at.isoformat() if cart.delivered_at else None,
         "has_public_link": bool(getattr(cart, "public_token", None)),
         "public_token": getattr(cart, "public_token", None),
+        "public_token_expires_at": (
+            cart.public_token_expires_at.isoformat()
+            if getattr(cart, "public_token_expires_at", None) else None
+        ),
     }
 
 
@@ -621,16 +626,22 @@ async def generate_cart_public_link(
     current_user: User = Depends(require_menu_permission("separacao")),
     db: AsyncSession = Depends(get_db),
 ):
-    """Gera (ou devolve) o token do LINK EXTERNO desta gaiola — acesso sem login a ESTA gaiola só,
-    para um galpão que despacha mas não tem acesso ao sistema. Idempotente: reusa o token existente."""
+    """Gera (ou renova) o token do LINK EXTERNO desta gaiola — acesso sem login a ESTA gaiola só,
+    para um galpão que despacha mas não tem acesso ao sistema. O link **expira em 24h**: cada geração
+    carimba `agora+24h`; se o token estava ausente ou já expirado, rotaciona para um novo."""
     import secrets
 
     cart = await _get_cart_scoped(db, cart_id, current_user)
-    if not cart.public_token:
+    now = datetime.now(UTC)
+    exp = ensure_aware(cart.public_token_expires_at)  # naive→UTC (defesa p/ comparação)
+    expired = not exp or exp <= now
+    if not cart.public_token or expired:
         cart.public_token = secrets.token_urlsafe(32)
-        await db.commit()
+    cart.public_token_expires_at = now + timedelta(hours=24)
+    await db.commit()
     return {"cart_id": cart.id, "public_token": cart.public_token,
-            "path": f"/gaiola/{cart.public_token}"}
+            "path": f"/gaiola/{cart.public_token}",
+            "expires_at": cart.public_token_expires_at.isoformat()}
 
 
 @router.delete("/carts/{cart_id}/public-link")
@@ -642,6 +653,7 @@ async def revoke_cart_public_link(
     """Revoga o link externo da gaiola (invalida o token)."""
     cart = await _get_cart_scoped(db, cart_id, current_user)
     cart.public_token = None
+    cart.public_token_expires_at = None
     await db.commit()
     return {"cart_id": cart.id, "revoked": True}
 
