@@ -4,6 +4,22 @@
 
 ---
 
+## 2026-11-18 — feat(separacao): QZ Tray Fase 2 — impressão silenciosa por certificado (ADR-0042)
+
+- **Silêncio total desde o 1º print:** o site assina as requisições do QZ com um certificado que o QZ
+  confia. Identidade singleton `qz_signing_identity` (migration 189, id=1 por PK+CHECK), chave privada
+  cifrada Fernet. `services/qz_signing_service.py` (keygen RSA-2048 + cert self-signed sob lock, sign
+  RSA-SHA512, rotate/revoke). Model `models/qz_signing.py`.
+- **Rotas públicas SEM JWT** `routers/qz.py`: `GET /api/v1/qz/certificate(.crt)` + `POST /api/v1/qz/sign`
+  (só leitura; servem tela interna E link externo). Rate-limit em memória por IP + teto de tamanho +
+  não loga o payload (LGPD). Registrado em `main.py`.
+- **Gestão admin-gated** em `separation.py` (`/qz/identity` GET/POST/DELETE) com permissão de ação
+  dedicada `qz_identity_gerenciar` (default admin-only, `action_permissions.py` + seed migration 190).
+- **Front:** `useQz.js` liga as security promises (fallback modo não-assinado se sem cert); bloco admin
+  "Impressão silenciosa" no `SeparationView.vue`.
+- Trio: 0 CRÍTICO; HIGH (rate-limit) corrigido; ADR-0042 aprovado. Verificado local: keypair+sign+verify,
+  rotas, permissão, rate-limit, build front. **Migrations 189/190 ainda NÃO rodadas em produção.**
+
 ## 2026-11-17 — feat(separacao): impressão direta via QZ Tray + config por galpão (Fase 1)
 
 Pedido do dono: na gaiola (Bipagem automática), definir impressora da Etiqueta e da DANFE, formato

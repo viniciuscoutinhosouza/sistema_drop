@@ -64,6 +64,13 @@ ACTION_PERMISSIONS: list[dict] = [
      "menu": "estoque", "default_base_roles": ["go", "admin"]},
     {"key": "endereco_movimentar", "label": "Endereçamento: alocar produto, caixas, código interno e etiquetas",
      "menu": "estoque", "default_base_roles": ["go", "admin"]},
+    # Impressão silenciosa (QZ Tray Fase 2, ADR-0042) — ATIVAR a assinatura por certificado gera a
+    # chave privada RSA do SITE (identidade única de impressão da frota). Capacidade sensível =
+    # permissão de ação dedicada, default ADMIN-only (NÃO o menu operacional `separacao`, que todo
+    # operador de galpão tem). Só gate a GESTÃO da identidade; imprimir em si não exige esta chave.
+    {"key": "qz_identity_gerenciar",
+     "label": "Ativar/rotacionar impressão silenciosa (certificado QZ Tray)",
+     "menu": "separacao", "default_base_roles": ["admin"]},
     # Fiscal
     {"key": "nfe_gerenciar", "label": "Ações fiscais de NF-e (finalizar/cancelar/inutilizar)",
      "menu": "fiscal_saidas", "default_base_roles": ["ac", "admin"]},

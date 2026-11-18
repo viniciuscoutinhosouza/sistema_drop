@@ -491,6 +491,40 @@
             <input type="checkbox" class="custom-control-input" id="pc-auto-photo" v-model="printConfig.auto_photo" @change="savePrintConfig">
             <label class="custom-control-label small" for="pc-auto-photo">Tirar a <strong>foto</strong> e concluir automaticamente (hands-free)</label>
           </div>
+
+          <!-- Impressão silenciosa (QZ Tray Fase 2) — assinatura por certificado. Admin-only. -->
+          <template v-if="canManageQz">
+            <hr class="my-2" />
+            <label class="small font-weight-bold mb-1 d-block">
+              <i class="fas fa-shield-alt mr-1"></i>Impressão silenciosa (certificado)
+              <span class="badge ml-1" :class="qzId.configured ? 'badge-success' : 'badge-secondary'">
+                {{ qzId.configured ? 'ativa' : 'desligada' }}
+              </span>
+            </label>
+            <p class="small text-muted mb-2">
+              Com o certificado ativo, o QZ imprime <strong>sem o diálogo "permitir"</strong>. Ative uma vez aqui,
+              depois instale/confie o certificado no QZ Tray de cada PC de despacho (QZ Tray → Advanced → Site Manager).
+            </p>
+            <div v-if="qzId.configured" class="small text-muted mb-2">
+              Impressão digital: <code>{{ (qzId.fingerprint || '').slice(0, 24) }}…</code>
+            </div>
+            <div class="d-flex flex-wrap" style="gap:.4rem">
+              <button v-if="!qzId.configured" class="btn btn-xs btn-success" :disabled="qzId.busy" @click="enableSilentPrint">
+                <i class="fas fa-key mr-1"></i>Ativar impressão silenciosa
+              </button>
+              <template v-else>
+                <a class="btn btn-xs btn-outline-primary" href="/api/v1/qz/certificate.crt" target="_blank">
+                  <i class="fas fa-download mr-1"></i>Baixar certificado
+                </a>
+                <button class="btn btn-xs btn-outline-warning" :disabled="qzId.busy" @click="rotateQzCert">
+                  <i class="fas fa-sync mr-1"></i>Rotacionar
+                </button>
+                <button class="btn btn-xs btn-outline-danger" :disabled="qzId.busy" @click="disableSilentPrint">
+                  <i class="fas fa-power-off mr-1"></i>Desligar
+                </button>
+              </template>
+            </div>
+          </template>
         </div>
         <div class="card-footer d-flex justify-content-between">
           <button class="btn btn-sm btn-outline-secondary" :disabled="pcModal.loading" @click="testPrint"><i class="fas fa-vial mr-1"></i>Testar impressão</button>
@@ -526,6 +560,39 @@ const printConfig = reactive({
   label_pdf_size: '10x15', auto_label: false, auto_danfe: false, auto_photo: false,
 })
 const pcModal = reactive({ show: false, loading: false })
+
+// Impressão silenciosa (QZ Tray Fase 2) — assinatura por certificado. Gestão admin-only.
+const canManageQz = computed(() => authStore.hasAction && authStore.hasAction('qz_identity_gerenciar'))
+const qzId = reactive({ configured: false, fingerprint: null, busy: false })
+async function loadQzIdentity() {
+  if (!canManageQz.value) return
+  try { Object.assign(qzId, await api.get('/separation/qz/identity').then(r => r.data)) } catch { /* silencioso */ }
+}
+async function enableSilentPrint() {
+  qzId.busy = true
+  try {
+    Object.assign(qzId, await api.post('/separation/qz/identity', {}).then(r => r.data))
+    toast.success('Impressão silenciosa ativada. Instale/confie o certificado no QZ Tray de cada PC.')
+  } catch (e) { toast.error(e.response?.data?.detail || 'Falha ao ativar') } finally { qzId.busy = false }
+}
+async function rotateQzCert() {
+  if (!confirm('Rotacionar gera um certificado NOVO — os PCs de despacho terão de confiar nele de novo. Continuar?')) return
+  qzId.busy = true
+  try {
+    Object.assign(qzId, await api.post('/separation/qz/identity', { force: true }).then(r => r.data))
+    toast.success('Certificado rotacionado. Reinstale/confie o novo nos PCs de despacho.')
+  } catch (e) { toast.error(e.response?.data?.detail || 'Falha ao rotacionar') } finally { qzId.busy = false }
+}
+async function disableSilentPrint() {
+  if (!confirm('Desligar a impressão silenciosa? Volta ao modo com diálogo "permitir".')) return
+  qzId.busy = true
+  try {
+    await api.delete('/separation/qz/identity')
+    Object.assign(qzId, { configured: false, fingerprint: null })
+    toast.info('Impressão silenciosa desligada.')
+  } catch (e) { toast.error(e.response?.data?.detail || 'Falha ao desligar') } finally { qzId.busy = false }
+}
+
 // Override da impressora por-MÁQUINA (o nome QZ é local do PC; galpão guarda só o default).
 function effLabelPrinter() { return localStorage.getItem('qz_label_printer') || printConfig.label_printer || '' }
 function effDanfePrinter() { return localStorage.getItem('qz_danfe_printer') || printConfig.danfe_printer || '' }
@@ -747,6 +814,7 @@ async function openPrintConfig() {
   pcModal.show = true
   pcModal.loading = true
   await loadPrintConfig()
+  loadQzIdentity()  // status da impressão silenciosa (admin-only; silencioso se sem permissão)
   try { await qz.listPrinters() } catch { /* QZ offline — dropdown fica vazio, mostra status */ }
   pcModal.loading = false
 }

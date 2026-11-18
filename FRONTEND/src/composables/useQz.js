@@ -1,9 +1,12 @@
 // Integração com o QZ Tray (agente local de impressão) — envia ZPL cru e PDF direto p/ a impressora
-// escolhida, sem caixa de diálogo. O QZ roda no PC de despacho (wss://localhost). Fase 1: conexão
-// NÃO assinada (o QZ mostra "permitir" uma vez; marque "lembrar" → silencioso). Assinatura via
-// certificado (silêncio desde o 1º print) = Fase 2.
+// escolhida, sem caixa de diálogo. O QZ roda no PC de despacho (wss://localhost).
+// Fase 2 (ADR-0041): assinatura por CERTIFICADO = silêncio desde o 1º print. O site busca o cert
+// público (/api/v1/qz/certificate) e assina cada requisição (/api/v1/qz/sign). Se a impressão
+// silenciosa não estiver ativada (cert ausente) → rejeita → QZ cai no modo NÃO-assinado da Fase 1
+// (diálogo "permitir" uma vez), zero-regressão. Endpoints públicos (servem tela interna + link externo).
 //
-// LGPD: NUNCA logar o payload (ZPL/base64 da etiqueta/DANFE levam dados do comprador).
+// LGPD: NUNCA logar o payload (ZPL/base64 da etiqueta/DANFE levam dados do comprador) — o toSign vai
+// direto ao /sign, sem passar por console.
 import { ref } from 'vue'
 
 import qz from 'qz-tray'
@@ -11,8 +14,33 @@ import qz from 'qz-tray'
 const connected = ref(false)
 const printers = ref([])
 let connecting = null
+let securityWired = false
+
+// Liga as promessas de segurança do QZ (cert + assinatura) UMA vez, antes de conectar.
+function wireSecurity() {
+  if (securityWired) return
+  securityWired = true
+  qz.security.setCertificatePromise((resolve, reject) => {
+    fetch('/api/v1/qz/certificate')
+      .then((r) => r.json())
+      .then((j) => (j && j.certificate ? resolve(j.certificate) : reject()))
+      .catch(() => reject())
+  })
+  qz.security.setSignatureAlgorithm('SHA512')
+  qz.security.setSignaturePromise((toSign) => (resolve, reject) => {
+    fetch('/api/v1/qz/sign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ request: toSign }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j) => resolve(j.signature))
+      .catch(() => reject())
+  })
+}
 
 async function connect() {
+  wireSecurity()
   try {
     if (qz.websocket.isActive()) { connected.value = true; return true }
   } catch { /* ignore */ }

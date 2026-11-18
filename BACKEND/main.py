@@ -116,6 +116,7 @@ from routers import (
     profiles,
     public_checkout,
     public_separation,
+    qz,
     returns,
     sales_report,
     scheduler_monitoring,
@@ -149,6 +150,9 @@ app.include_router(manual_orders.router, prefix=f"{PREFIX}/manual-orders", tags=
 app.include_router(public_checkout.router, prefix=f"{PREFIX}/public", tags=["PublicCheckout"])
 # Link externo da gaiola — SEM JWT (o token da gaiola é a autorização). Escopa a UMA gaiola.
 app.include_router(public_separation.router, prefix=f"{PREFIX}/public/separation", tags=["PublicSeparation"])
+# QZ Tray (impressão silenciosa, ADR-0042) — cert + assinatura SEM JWT (modelo oficial do QZ; só
+# leitura da identidade; a confiança mora no PC de despacho). Alcançável pela tela interna E pelo link.
+app.include_router(qz.router, prefix=f"{PREFIX}/qz", tags=["QZ"])
 app.include_router(integrations.router, prefix=f"{PREFIX}/accounts", tags=["Accounts"])
 app.include_router(
     listings.router, prefix=f"{PREFIX}/products/{{product_id}}/listings", tags=["Listings"]

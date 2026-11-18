@@ -6,6 +6,34 @@
 
 ---
 
+## 2026-11-18 10:22 — ESCOL — QZ Tray Fase 2: impressão silenciosa por certificado (ADR-0042) — ⏳ NÃO deployado
+
+**Dono:** "Implemente em fases: 1. QZ Tray 2. Endurecer o link externo (24h) 3. revisão das Pendências Fiscais."
+Esta entrada = **Fase 1 (QZ Tray)**. A Fase 1 do QZ (commit 6ba02b8) imprimia sem assinar → o QZ mostra
+"permitir" 1×. **Fase 2 = silêncio total desde o 1º print.**
+
+**Entregue (ADR-0042):** o site apresenta um CERTIFICADO que o QZ confia + **assina cada requisição**
+(RSA-SHA512). Identidade **singleton system-wide** `qz_signing_identity` (id=1 por PK+CHECK, migration 189;
+credencial do SITE, não PII — não escopada por galpão), chave privada **CIFRADA** Fernet (`services/crypto`).
+Rotas **públicas SEM JWT** `GET /api/v1/qz/certificate(.crt)` + `POST /api/v1/qz/sign` (`routers/qz.py`, só
+leitura — servem tela interna E link externo da gaiola; modelo oficial do QZ). Oráculo mitigado: chave
+single-purpose + teto 32MB + **rate-limit em memória por IP** + nunca loga o payload (LGPD). Geração/rotação
+**admin-gated** (permissão de ação `qz_identity_gerenciar`, default admin-only, seed migration 190 — ADR-0036;
+NÃO o menu operacional) sob lock anti-TOCTOU; CRUD POST(force=rotaciona)/GET-status/DELETE-revoga (volta à
+Fase 1). Front `useQz.js` liga as security promises (sem cert → rejeita → modo não-assinado, zero-regressão) +
+bloco admin "Impressão silenciosa" no `SeparationView` (ativar/rotacionar/desligar/baixar cert .crt).
+
+**Auditado (trio):** 0 CRÍTICO; consistency + ADR aprovados; HIGH do quality (rate-limit no endpoint público)
+**corrigido** (rate-limit por IP + endpoint `/certificate.crt` PEM puro p/ o Site Manager). **Verificado local:**
+keypair+sign+verify (SHA512), model/rotas/permissão/menu, rate-limit, `npm run build` OK. **Suite pytest NÃO
+roda nesta máquina** (faltam lxml/signxml + wallet Oracle — gap de env conhecido; prova final no servidor).
+
+**Pendente do dono:** rodar **migrations 189/190** em produção + deploy; na tela Separação (Impressão QZ) clicar
+"Ativar impressão silenciosa"; baixar o cert e **confiar nele no QZ Tray de cada PC de despacho** (Advanced →
+Site Manager); exercitar 1 print silencioso. Follow-ups: rate-limit multi-worker; persistência durável PDF+ZPL.
+
+---
+
 ## 2026-11-17 — ESCOL — Impressão direta QZ Tray + config por galpão (Fase 1) — ✅ EM PRODUÇÃO (commit 6ba02b8)
 
 **Dono:** na gaiola (Bipagem automática) quer escolher a impressora da Etiqueta e da DANFE, o formato (ZPL /

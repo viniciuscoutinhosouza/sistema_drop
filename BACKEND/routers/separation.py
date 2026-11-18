@@ -25,7 +25,7 @@ from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from dependencies import require_menu_permission
+from dependencies import require_menu_permission, require_permission
 from models.cmig import (
     CMIG,
     CMIGProduct,
@@ -1142,6 +1142,50 @@ async def set_print_config(
 
     await db.commit()
     return _ser_print_config(wh)
+
+
+# --- Impressão silenciosa (QZ Tray Fase 2, ADR-0042) — GESTÃO da identidade de assinatura ----------
+# ATIVAR/rotacionar gera a chave privada RSA do SITE → capacidade sensível, permissão dedicada
+# ADMIN-only `qz_identity_gerenciar` (NÃO o menu operacional `separacao`). Os endpoints de LEITURA
+# (cert/sign) são públicos em routers/qz.py. Keygen sob lock no service (anti-TOCTOU).
+
+
+@router.get("/qz/identity")
+async def get_qz_identity(
+    current_user: User = Depends(require_permission("qz_identity_gerenciar")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Status da identidade de assinatura QZ (sem segredo): configurado?, fingerprint, criado em."""
+    from services import qz_signing_service as _qz
+
+    return await _qz.get_status(db)
+
+
+@router.post("/qz/identity")
+async def ensure_qz_identity(
+    body: dict | None = None,
+    current_user: User = Depends(require_permission("qz_identity_gerenciar")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ativa (gera) a identidade de assinatura. `force=true` ROTACIONA (par novo — o cert antigo
+    deixa de ser confiável; reinstalar nas máquinas de despacho)."""
+    from services import qz_signing_service as _qz
+
+    force = bool((body or {}).get("force"))
+    row = await _qz.ensure_identity(db, created_by=current_user.id, force=force)
+    return _qz.status_dict(row)
+
+
+@router.delete("/qz/identity")
+async def revoke_qz_identity(
+    current_user: User = Depends(require_permission("qz_identity_gerenciar")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Desativa a impressão silenciosa (remove a identidade) → volta ao modo não-assinado (Fase 1)."""
+    from services import qz_signing_service as _qz
+
+    removed = await _qz.revoke_identity(db)
+    return {"configured": False, "removed": removed}
 
 
 def _render_code_label_pdf(blocks: list[tuple[str, str, str | None]]) -> bytes:
