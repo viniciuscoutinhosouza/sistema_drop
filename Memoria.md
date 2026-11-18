@@ -6,6 +6,41 @@
 
 ---
 
+## 2026-11-18 11:30 — ESCOL — Revisão das pendências fiscais na PRODUÇÃO (Fase 3) — ✅ diagnóstico + limpeza de flags velhas
+
+**Dono (fase 3 de 3):** "revisão das pendências fiscais" + depois "identifique se esses erros ainda
+persistem, parece que já foram resolvidos" + "reveja os 15 estoque + 2 NCM + 25 outros".
+
+**Checado na produção (SSH, só SELECT; prod em commit 6ba02b8).** Os **83** pedidos com
+`auto_fiscal_status='error'` desmembrados:
+- **6 "authorized"** = flag VELHA (já têm NF-e; `auto_fiscal_status` é só lane de observabilidade, não a
+  verdade fiscal). Inclui o **#15559** (NF-e série 1 nº 134 autorizada, Shopee validated). → **LIMPEI**:
+  `UPDATE auto_fiscal_status=NULL` onde `nfe_status='authorized'` (ids 15132/15398/15559/15895/15997/16372);
+  `nfe_status` intacto. Seguro (o arm exclui 'authorized' → não re-emite).
+- **41 "sem IBGE"** (todos Shopee, 40 None + 1 authorized): **flag VELHA de bug já corrigido.** PROVEI
+  rodando ViaCEP em 6/6 pedidos → o CEP resolve o IBGE HOJE (Votuporanga→3557105 etc.). Falharam ANTES do
+  fix de aliases Shopee (12/11, já deployado) e nunca foram reprocessados. **Dono: NÃO reprocessar agora**
+  (risco de duplicar com Invoice Issuer da Shopee).
+- **15 "rollback/estoque":** 5 authorized (limpos acima), 8 None = **falta de estoque real** (venda a
+  descoberto, FEFO não aloca — classe do #15559), 2 pending. Decisão do dono (repor/ajustar/reconciliar).
+  (Smell: o erro só mostra o wrapper `PendingRollbackError`, mascara "estoque insuficiente" — follow-up.)
+- **2 "sem NCM"** (ML, None): produto sem NCM. Dono preenche (Exportar→Excel→Importar) → retriável.
+- **25 "outro":** **19 `rejected`** = NF-e do **ML Faturador** recusada pela SEFAZ (lado ML, não emissão
+  própria) + **6 None** incl. **Shopee sem CPF** (#15474 "sem CPF/CNPJ") → decisão "consumidor não
+  identificado".
+- **#10140** (ML, `emitting` órfão, entregue 09/out, sem invoice): **NÃO toquei** — zerar o flag
+  **re-emitiria** (nfe_status='pending_authorization' não é excluído do arm) e marcar 'done' esconderia a
+  falta de NF-e (contra "falhar alto"). Fica visível p/ decisão 1-a-1 do dono.
+- **Shopee sem CPF: 9961** (8490 set-out, 1459 nov, 12 antigos) — backlog, maioria tratada pelo Issuer;
+  não é erro, é decisão.
+
+**Veredito:** a intuição do dono estava certa — a grande maioria é **flag velha de bug já corrigido**
+(6 limpos + 40 Shopee-IBGE retriáveis). O que de fato persiste é pontual: #10140 (1 claim órfão) +
+decisões de DADO (estoque/NCM/CPF-Shopee/ML-rejected). Restante pós-limpeza: 77 `error` + 1 `emitting`.
+**Nenhuma mudança de código; só diagnóstico + limpeza cosmética de flag.**
+
+---
+
 ## 2026-11-18 10:45 — ESCOL — Link externo da gaiola expira em 24h (Fase 2 do pedido do dono) — ⏳ NÃO deployado
 
 **Dono (fase 2 de 3):** "Endurecer o link externo para 24hs de tempo." O link externo da gaiola
