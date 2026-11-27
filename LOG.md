@@ -4,6 +4,28 @@
 
 ---
 
+## 2026-11-27 — fix(sync): pedidos despachados por ERP externo ficavam presos em "Separar Pedidos"
+
+- **Sintoma:** 273 pedidos na tela "Separar Pedidos" já estavam entregues no marketplace (despachados
+  por outro ERP) mas nosso `shipment_status` ficou velho. Provado ao vivo: 6/6 ML `ready_to_ship`
+  no nosso banco = `delivered` no ML; 8/8 Shopee NULL = `COMPLETED` na Shopee.
+- **Causa ML (starvation):** `_refresh_shipments` (modo ciclo) varria candidatos em id-asc até o teto
+  `max_total=2000`; o `needs_refresh` guardava 2113 "zumbis" (pedidos já terminais re-checados eternamente
+  só por falta de uma data estimada que o ML nunca devolve) → o teto esgotava antes dos ~423 ativos.
+  **Fix:** a cláusula de terminal sem data agora é gated por janela (`shipped_at >= agora-2d`) → cai de
+  2536 p/ ~423 candidatos, cabe no teto, ativos sempre atualizados, job ~5× mais rápido.
+- **Causa Shopee (janela):** a 2ª passada do sync só olha `update_time` da última ~1h → pedido
+  finalizado há mais tempo nunca era reconciliado. **Fix:** nova `reconcile_stuck_shopee_orders`
+  (webhook_service) que reconcilia os presos SÓ quando a Shopee já deu como TERMINAL (shipped/delivered/
+  cancelled), reusando o ponto único `_update_shopee_order_stock` — NÃO re-arma NF-e (arm só em
+  handling/ready_to_ship) e não duplica estoque (event-sourced, idempotente). Filtro de idade (>2h)
+  evita re-consultar ativos jovens.
+- **Item 4:** o refresh passou a incluir contas recém-DESATIVADAS (is_deleted=False+token), não só ativas
+  (importação de novos segue só is_active). Token morto degrada em silêncio.
+- Trio auditou o PLANO (2 CRÍTICOS: mass-arming de NF-e + side-effects de conta desativada) e a
+  IMPLEMENTAÇÃO (ambos resolvidos estruturalmente; 0 CRITICAL/HIGH). Logs de drenagem (sem PII).
+  **NÃO deployado ainda** — falta deploy + limpeza pontual dos 273 presos.
+
 ## 2026-11-18 — feat(separacao): link externo da gaiola expira em 24h (endurecimento)
 
 - Coluna `picking_carts.public_token_expires_at` (migration 191, `TIMESTAMP WITH TIME ZONE`).

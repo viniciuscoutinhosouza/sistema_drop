@@ -6,10 +6,11 @@ Runs every 15 minutes via APScheduler.
 import time
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from database import task_db
 from models.integration import MarketplaceAccount
+from models.order import Order
 from services import ml_service, shopee_service, webhook_service
 from tasks._job_wrapper import tracked_job
 
@@ -58,21 +59,86 @@ async def sync_all_orders():
                     stats["errors"] += 1
                     print(f"[SYNC] Shopee account {integration.id} error: {e}")
 
-            # Refresh shipment status/dates for all ML orders that need it (cross-account)
-            if ml_accounts:
+            # Refresh shipment status/dates (cross-account). Item 4: o REFRESH (reconciliação
+            # read-mostly) inclui contas RECÉM-DESATIVADAS (is_deleted=False, com token) — não só as
+            # is_active — para drenar pedidos despachados por ERP externo cuja conta o dono já desligou.
+            # (A IMPORTAÇÃO de novos pedidos acima segue só is_active.) Token morto degrada em silêncio.
+            refresh_ml_accounts = list(
+                (
+                    await db.execute(
+                        select(MarketplaceAccount).where(
+                            MarketplaceAccount.platform == "mercadolivre",
+                            MarketplaceAccount.is_deleted == False,  # noqa: E712
+                            MarketplaceAccount.access_token != None,  # noqa: E711
+                        )
+                    )
+                ).scalars().all()
+            )
+            if refresh_ml_accounts:
                 try:
                     from routers.orders import _refresh_shipments
 
                     # cycle=True: VARRE TODOS os pedidos que precisam refresh em lotes de 500 até
-                    # esgotar (não só os 500 primeiros) — senão, com backlog > limite, sempre sobrava
-                    # pedido por verificar. Teto max_total=2000 (anti-runaway). Keyset por id →
-                    # termina sempre. ~320 no backlog atual = 1 lote; cresce em lotes conforme precisar.
+                    # esgotar. Teto max_total=2000 (anti-runaway). Keyset por id → termina sempre.
+                    # Com o fix de starvation (needs_refresh não guarda mais terminais antigos), o
+                    # conjunto cabe no teto e os ATIVOS são sempre alcançados.
                     await _refresh_shipments(
-                        db, ml_accounts, dropshipper_id=None, limit=500, cycle=True
+                        db, refresh_ml_accounts, dropshipper_id=None, limit=500, cycle=True
                     )
                 except Exception as e:
                     stats["errors"] += 1
                     print(f"[SYNC] Error refreshing shipments: {e}")
+
+            # Item 3: RECONCILIAÇÃO Shopee de pedidos presos (status local velho). A 2ª passada do
+            # import só vê `update_time` da última ~1h; pedido finalizado há mais tempo (ex.: despacho
+            # por ERP externo) nunca era reconciliado → ficava em 'Separar Pedidos'. Varre os Shopee
+            # ATIVOS no nosso banco e, SÓ quando a Shopee já deu como terminal, transiciona (reusa o
+            # ponto único _update_shopee_order_stock; NÃO re-arma NF-e — arm só em handling/ready).
+            try:
+                shopee_refresh_accounts = list(
+                    (
+                        await db.execute(
+                            select(MarketplaceAccount).where(
+                                MarketplaceAccount.platform == "shopee",
+                                MarketplaceAccount.is_deleted == False,  # noqa: E712
+                                MarketplaceAccount.access_token != None,  # noqa: E711
+                            )
+                        )
+                    ).scalars().all()
+                )
+                reconciled = 0
+                for integration in shopee_refresh_accounts:
+                    # created_at < agora-2h: pedido JOVEM já é coberto pela 2ª passada normal (janela
+                    # de ~1h por update_time) — aqui só drenamos os que ESCAPARAM dela (despacho por
+                    # ERP externo mais antigo), evitando re-consultar ativos recentes a cada ciclo.
+                    stuck = list(
+                        (
+                            await db.execute(
+                                select(Order).where(
+                                    Order.platform == "shopee",
+                                    Order.account_id == integration.id,
+                                    Order.is_hidden == False,  # noqa: E712
+                                    Order.picking_cart_id == None,  # noqa: E711
+                                    Order.created_at < datetime.now(UTC) - timedelta(hours=2),
+                                    Order.status.notin_(["separated", "shipped", "cancelled"]),
+                                    or_(
+                                        Order.shipment_status == None,  # noqa: E711
+                                        Order.shipment_status.notin_(
+                                            ["shipped", "delivered", "not_delivered", "cancelled"]
+                                        ),
+                                    ),
+                                ).limit(500)
+                            )
+                        ).scalars().all()
+                    )
+                    if stuck:
+                        reconciled += await webhook_service.reconcile_stuck_shopee_orders(
+                            db, integration, stuck
+                        )
+                stats["shopee_reconciled"] = reconciled
+            except Exception as e:
+                stats["errors"] += 1
+                print(f"[SYNC] Error reconciling Shopee shipments: {e}")
 
             # Baixa do FULL para pedidos shipped/delivered que não baixaram (rede de
             # segurança: shipment_status pode ter virado delivered fora do webhook).

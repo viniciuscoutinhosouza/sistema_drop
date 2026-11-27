@@ -6,6 +6,40 @@
 
 ---
 
+## 2026-11-27 — ESCOL — Pedidos despachados por ERP externo presos em "Separar Pedidos" — ✅ corrigido (código), ⏳ NÃO deployado
+
+**Dono:** "em Logística > Separar Pedidos, alguns pedidos já foram despachados direto por outro ERP, mas no
+nosso sistema ainda constam p/ entregar. Investigue e apresente como resolver." Depois: "pode implementar 1+2,
+investigar 3, incluir contas recém-desativadas (4)."
+
+**Diagnóstico (provado na produção, SSH):** 273 presos (223 ML + 49 Shopee + 1 manual). Amostra ML: 6/6
+`ready_to_ship` no nosso banco = **`delivered` no ML**; Shopee: 8/8 NULL = **`COMPLETED`**. Presos há 2-7 semanas.
+- **ML = starvation:** `_refresh_shipments` ciclo varre id-asc até `max_total=2000`, mas `needs_refresh` tinha
+  **2113 zumbis** (terminais re-checados eternamente só por falta de data estimada que o ML nunca devolve) →
+  teto esgotava nos id baixos antes dos ~423 ativos (id dos presos ≥ 15180; 2076 candidatos abaixo).
+- **Shopee = janela:** 2ª passada só olha `update_time` da última ~1h → finalizado há mais tempo nunca reconcilia.
+
+**Implementado (3 arquivos, sem migration):**
+1. `routers/orders.py::_refresh_shipments`: cláusula de terminal-sem-data gated por `shipped_at >= agora-2d`
+   (mata os zumbis antigos, mantém backfill recente). 2536→~423 candidatos; job ~5× mais rápido.
+2. `tasks/sync_orders.py`: refresh ML usa contas `is_deleted=False`+token (inclui recém-desativadas — item 4);
+   novo ramo de reconciliação Shopee.
+3. `services/webhook_service.py::reconcile_stuck_shopee_orders` (NOVA): reconcilia presos SÓ quando a Shopee já
+   deu como TERMINAL (reusa `_update_shopee_order_stock` — ponto único ADR-0020; NÃO re-arma NF-e: arm só em
+   handling/ready; estoque event-sourced idempotente). Filtro idade >2h.
+
+**Auditoria:** trio no PLANO pegou 2 CRÍTICOS (mass-arming de NF-e via `_update_shopee_order_stock`; side-effects
+retroativos em conta desativada) → **resolvidos** (reconciliação terminal-only pula ativos → arm inalcançável;
+ML confirm_dispatch só p/ FULL+idempotente; Shopee usa release_reservation idempotente). Trio na IMPLEMENTAÇÃO:
+**0 CRITICAL/HIGH**; 2 MEDIUM tratados (filtro de idade anti-recarga + log de cobertura do lote + logs nos
+`except` mudos do ML). Janela de 2d é aware (sem TypeError). Compila (lxml/signxml faltam local, mas isolado OK).
+
+**PENDENTE:** (a) deploy; (b) **limpeza pontual dos 273 presos** (rodar o refresh/reconcile 1× após deploy);
+(c) verificar que a lista "Separar Pedidos" esvazia os já-entregues. Follow-up (não-bloqueante): teto global
+cross-conta na reconciliação Shopee se o parque de contas crescer.
+
+---
+
 ## 2026-11-18 11:30 — ESCOL — Revisão das pendências fiscais na PRODUÇÃO (Fase 3) — ✅ diagnóstico + limpeza de flags velhas
 
 **Dono (fase 3 de 3):** "revisão das pendências fiscais" + depois "identifique se esses erros ainda

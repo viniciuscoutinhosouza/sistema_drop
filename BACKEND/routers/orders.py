@@ -2776,6 +2776,16 @@ async def _refresh_shipments(
         base_where.append(Order.dropshipper_id == dropshipper_id)
 
     # Pedidos em estado ATIVO ou com dado faltando que precisam de re-consulta ao ML.
+    #
+    # STARVATION FIX: pedido TERMINAL (delivered/cancelled) sem data de entrega estimada NÃO pode ser
+    # candidato ETERNO — o ML quase nunca devolve essas datas, então esses pedidos ficavam na fila pra
+    # sempre, entupindo o teto `max_total` em ordem de id e impedindo que os pedidos ATIVOS (que
+    # precisam virar 'entregue' pra sair da Separação) fossem alcançados. Agora o re-check de data de
+    # terminal é limitado a uma JANELA recente (`shipped_at` nos últimos 2 dias) — onde a data ainda
+    # pode chegar num sync seguinte — em vez de reprocessar o backlog histórico inteiro. (As datas são
+    # só exibição; não filtram nem ordenam a Separação. A baixa de FULL independe disto: dispara em
+    # shipped/delivered no _process_one e tem rede própria em reconcile_full_dispatched.)
+    _recent_terminal_window = datetime.now(UTC) - timedelta(days=2)
     needs_refresh = or_(
         # Has shipment_id but status missing or active
         (Order.shipment_id != None)
@@ -2786,7 +2796,9 @@ async def _refresh_shipments(
             & (
                 (Order.estimated_delivery_date == None)
                 | (Order.estimated_delivery_final == None)
-            ),
+            )
+            & (Order.shipped_at != None)
+            & (Order.shipped_at >= _recent_terminal_window),
             # Backfill: pedidos com shipment mas sem modo classificado
             Order.shipping_mode == None,
             Order.shipping_mode == "desconhecido",
@@ -2827,10 +2839,19 @@ async def _refresh_shipments(
                 try:
                     from services.stock_reservation_service import confirm_dispatch
                     await confirm_dispatch(db, order)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    import logging
+                    logging.getLogger(__name__).warning(
+                        "refresh confirm_dispatch FULL order=%s: %s", order.id, exc
+                    )
             return True
-        except Exception:
+        except Exception as exc:
+            # Sem log, uma falha sistêmica (token expirado em massa, mudança de contrato ML) travava
+            # a drenagem do backlog EM SILÊNCIO — o sintoma que originou este fix. Agora dá sinal.
+            import logging
+            logging.getLogger(__name__).warning(
+                "refresh shipment order=%s: %s", order.id, exc
+            )
             return False
 
     updated = 0

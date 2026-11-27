@@ -1109,3 +1109,62 @@ async def _update_shopee_order_stock(
                 await db.commit()
         except Exception as exc:
             logger.warning("shopee escrow update order=%s: %s", order.id, exc)
+
+
+async def reconcile_stuck_shopee_orders(db, integration, orders: list) -> int:
+    """Reconcilia pedidos Shopee cujo status LOCAL ficou velho (ex.: despachados por ERP externo —
+    'Separar Pedidos' ainda os mostra) com o status REAL na Shopee.
+
+    A 2ª passada do sync só varre `update_time` da última ~1h, então pedido finalizado há mais tempo
+    nunca é reconciliado. Esta função busca o detalhe REAL e, SÓ quando a Shopee já o deu como
+    TERMINAL (shipped/delivered/cancelled), aplica via `_update_shopee_order_stock` (ponto único,
+    ADR-0020; estoque event-sourced, idempotente). Pedido ainda ATIVO (ready_to_ship/handling) é
+    PULADO — assim NÃO re-arma emissão de NF-e em massa (o arm só dispara nesses estados). Bateladas
+    de 50 (limite do get_order_detail). Retorna quantos transicionaram. Falha de rede/token degrada
+    por pedido sem derrubar o lote."""
+    from services import shopee_service
+    from services.shopee_auth import get_valid_shopee_token
+
+    if not orders:
+        return 0
+    try:
+        token = await get_valid_shopee_token(integration, db)
+    except Exception as exc:  # token inválido (ex.: conta desativada) → nada a fazer, sem derrubar
+        logger.warning("shopee reconcile: token conta=%s indisponível: %s", integration.id, exc)
+        return 0
+
+    by_sn = {o.platform_order_id: o for o in orders if o.platform_order_id}
+    sns = list(by_sn.keys())
+    updated = 0
+    for i in range(0, len(sns), 50):
+        chunk = sns[i : i + 50]
+        try:
+            details = await shopee_service.get_order_detail(
+                token, integration.shop_id, chunk, optional_fields="order_status"
+            )
+        except Exception as exc:
+            logger.warning("shopee reconcile get_order_detail conta=%s: %s", integration.id, exc)
+            continue
+        # Visibilidade de drenagem: a Shopee pode devolver menos itens do que o lote (pedido fora da
+        # janela de retenção) — esses não transicionam e serão re-tentados. Loga a lacuna (sem PII).
+        faltou = len(chunk) - len(details or [])
+        if faltou:
+            logger.info("shopee reconcile conta=%s: %d/%d sem detalhe no lote", integration.id, faltou, len(chunk))
+        for detail in details or []:
+            order = by_sn.get(detail.get("order_sn"))
+            if not order:
+                continue
+            order_status = detail.get("order_status") or ""
+            ship_status = shopee_service.map_shopee_shipment_status(order_status)
+            is_cancelled = order_status == "CANCELLED"
+            # SÓ reconcilia o que a Shopee já FINALIZOU — evita re-armar NF-e de pedido ainda ativo.
+            if not is_cancelled and ship_status not in ("shipped", "delivered"):
+                continue
+            try:
+                await _update_shopee_order_stock(
+                    db, order, detail, order_status, ship_status, is_cancelled, integration
+                )
+                updated += 1
+            except Exception as exc:
+                logger.warning("shopee reconcile order=%s: %s", order.id, exc)
+    return updated
