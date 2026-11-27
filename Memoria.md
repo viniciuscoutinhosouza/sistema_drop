@@ -6,7 +6,81 @@
 
 ---
 
-## 2026-11-27 — ESCOL — Conta DESATIVADA (MBS) ainda mostrava pedidos a separar — ✅ corrigido
+## 2026-11-27 — ESCOL — Extrato de estoque por ESCOPO (PG × CMIG/FULL) + resumo por produto — 🔜 A IMPLEMENTAR (investigação feita; CONTINUAR em outra sessão)
+
+**Dono:** erro de estoque que ele não consegue identificar; exemplo **SKU 505** ("Puxador Barra V Larga
+Pulley"). Ele acha que tem ~29 peças, mas o extrato de movimentação não deixa entender o que aconteceu —
+não acha a 1ª compra, não identifica o que foi pro FULL/vendas. Pediu: **investigar + relatório + PLANO**;
+documentar na memória e commitar pra continuar a implementação (Fases 1-4) em outra sessão.
+
+### Investigação (feita, read-only na PRODUÇÃO)
+**SKU 505 = dois registros ligados:** **PG `catalog_products` id 248** (estoque do GALPÃO) + **CMIG
+`cmig_products` id 364** (`is_full_mirror=1`, vinculado ao PG 248, cmig_id=1) que guarda o estoque **FULL**.
+Por arquitetura (ADR-0010) **todo estoque FULL fica no registro CMIG, nunca no PG** → os movimentos FULL
+**não aparecem no extrato do PG** (1ª confusão do dono). O extrato `stock_movements` do PG só loga
+`reserve/unreserve/await_return` — **compra/venda/remessa NÃO são stock_movements, são eventos FISCAIS**
+(NF-e) e de pedido; o saldo local é **replay** (`services/fiscal/stock_calculator.calculate_pg_product_stock`).
+
+**Classificação fiscal REAL dos movimentos do 505 (corrige o que eu tinha dito — os "~30 retornos" estavam errados):**
+- ENTRADA `direction='in'`: **Compra 100 un** (NF-e 398, purpose='venda'/"Compra para revenda", 01/07/2026) +
+  **91 un de RETORNO SIMBÓLICO** (69 notas, "Outras Entradas - Retorno Simbólico" — mecanismo fiscal do
+  ciclo FULL, ADR-0022, NÃO é devolução nem volta físico ao galpão) + **1 devolução física real** de cliente
+  (purpose='devolucao', stock_updated=0, ADR-0009).
+- SAÍDA `direction='out'`: **Remessa ao FULL 92 un** (33 notas, "Remessa para Depósito") + **Venda local 29 un**
+  (26 notas "Venda ao consumidor") + **Venda FULL 39 un** (36 notas "Venda de mercadorias").
+- FULL foi todo p/ **cmig 1 / conta 2 "ML MIG"**. Saldo atual: **FULL `full_stock`.qty=1**; **GALPÃO local=0**
+  (replay confirma 0).
+
+**CAUSA-RAIZ da divergência (esperado ~29 × sistema ~1):** um **inventário BASELINE finalizado 17/11/2026
+01:30** (inventário id 121, galpão 1, `inv_mode='baseline'`, `counted_qty=0`, `system_qty=69`, `delta=-69`)
+**ZEROU o local e descartou todo o histórico anterior** (baseline = piso de data; eventos antes são
+descartados). Nada entrou depois (só 1 reserva do pedido #17148 em 27/11). Se o físico real é ~29, **essa
+contagem de 0 foi errada** (ou o 505 não foi contado num inventário geral e caiu como zero). Antes tinha
+outro baseline (inv 61, 25/08 → 61) e um adjustment (inv 1, 16/07).
+**2º ponto suspeito:** retorno simbólico (91) >> vendas FULL (39) — pode haver **retorno FÍSICO de remessa
+mal rotulado como simbólico** (que deveria voltar ao galpão e sumiu no inventário 17/11) = possível origem das ~29.
+
+### Modelo conceitual do DONO (confirmado — formalizar no extrato)
+1. **Galpão (PG)** = tudo que compra/entra FÍSICO. Saídas = venda local **+ remessa ao FULL** (a remessa é
+   uma SAÍDA do galpão, um único movimento "→ FULL").
+2. Ao ir pro FULL, **o produto deixa de ser PG e vira CMIG** (da conta/CMIG que recebeu). **Não volta** a
+   contar pro galpão a menos que haja **retorno/devolução FÍSICA** (não a simbólica). Remessas a outros
+   depósitos FULL não voltam ao galpão.
+3. FULL é tratado **por CMIG** — pode ir p/ 2-3 CMIGs; cada uma tem seu **próprio extrato**. O usuário
+   seleciona: "produto X no extrato do **PG/Galpão**" OU "no extrato da **CMIG Y** (FULL)".
+
+### PLANO (Fases 1-4) — A IMPLEMENTAR
+- **Fase 1 — Classificador único (backend, SEM schema novo):** serviço `stock_statement(product, scope)` que
+  lê os eventos existentes (NF-e, pedidos, `stock_movements`, inventários) e devolve linhas normalizadas com
+  TIPO explícito: `COMPRA | DEVOLUCAO_FISICA | VENDA_LOCAL | REMESSA_FULL | VENDA_FULL | RETORNO_SIMBOLICO |
+  RETORNO_FISICO | INVENTARIO` (data, qty, sinal ±, documento de origem).
+- **Fase 2 — Dois escopos:** Extrato **PG/galpão** (compra, devolução física, venda local, remessa→FULL saída,
+  inventário local → saldo galpão) × Extrato **CMIG por conta FULL** (remessa recebida, venda FULL, retorno
+  simbólico, retorno físico, inventário FULL → saldo FULL), com **seletor de CMIG** quando foi p/ várias.
+- **Fase 3 — Resumo consolidado por produto** (o "bater o olho"): bloco GALPÃO + bloco FULL·cmig + TOTAL,
+  destacando resets de inventário. (Dono inclinado a começar por **Fase 1+3**.)
+- **Fase 4 (opcional) — Tela Vue:** seletor `[Galpão] [CMIG ▾]` + tabela de movimentos + card resumo. Reusa
+  os calculadores (`calculate_pg_product_stock`, `full_stock_service.recompute_full_stock`), SEM tocar na
+  contabilidade event-sourced.
+- **Entregas pontuais paralelas:** (1) **auditar o inventário 17/11 (id 121)** — zerou o 505 e provavelmente
+  outros SKUs (causa-raiz geral); (2) validar coerência do **retorno simbólico 91 × 39 vendas FULL**.
+
+### Arquivos/pontos-chave p/ a implementação
+- `BACKEND/services/fiscal/stock_calculator.py`: `calculate_pg_product_stock` (replay local — tem a lógica de
+  baseline/floor + NFe-in/out + overflow CMIG + kit + direct orders), `calculate_cmig_product_stock`.
+- `BACKEND/services/full_stock_service.py`: `recompute_full_stock`, `_accumulate_full_balances` (saldo FULL =
+  Σremessa −Σretorno −Σvenda), `_apply_full_anchor` (âncora inventário FULL). Movement types FULL: `full_in`,
+  `full_out`, `full_return_out`, `full_reserve/unreserve`.
+- `BACKEND/models/stock_movement.py` (ledger append-only: product_type pg/cmig/variant, movement_type,
+  field_affected, delta — **é LOG de recompute, somar tudo NÃO dá saldo**; saldo real = `full_stock.qty` /
+  `catalog_products.stock_quantity`), `models/full_stock.py` (`full_stock` qty por conta), `models/inventory.py`
+  (`inventories.inv_mode` baseline|adjustment, `inventory_items` system_qty/counted_qty/delta).
+- `BACKEND/services/stock_movements.py` (rótulos PT dos movement_type), `services/stock_history.py`
+  (`_fetch_*_events` usados pelo replay — reusar p/ montar o extrato classificado).
+- ADRs: 0004 (SSOT event-sourced), 0010 (FULL sempre CMIG), 0019 (FULL replay), 0022 (baixa FULL dirigida pelo
+  retorno simbólico — 2 notas por venda FULL), 0023 (kit derivado), 0027 (lote/validade).
+
+**Status: SÓ investigação + plano. NADA de código ainda.** Retomar: implementar Fase 1+3, auditar inventário 121.
 
 **Dono:** "a conta MBS que já está desativada ainda apresenta pedidos a separar." MBS = conta 41 (ML,
 is_active=0, is_deleted=0, token presente). Tinha 4 pedidos `ready_to_ship` na lista. Investiguei: o token
