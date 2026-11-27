@@ -24,7 +24,9 @@
   (importação de novos segue só is_active). Token morto degrada em silêncio.
 - Trio auditou o PLANO (2 CRÍTICOS: mass-arming de NF-e + side-effects de conta desativada) e a
   IMPLEMENTAÇÃO (ambos resolvidos estruturalmente; 0 CRITICAL/HIGH). Logs de drenagem (sem PII).
-  **NÃO deployado ainda** — falta deploy + limpeza pontual dos 273 presos.
+- **EM PRODUÇÃO (27/11, commit ca383ba):** deploy + migrations 189/190/191 (0 erro) + restart (health 200,
+  domínio 200). Limpeza pontual: refresh atualizou 426 ML + 9 Shopee → "Separar Pedidos" 273→60. Os 60
+  restantes verificados legítimos (status local == real no marketplace, ainda não despachados).
 
 ## 2026-11-18 — feat(separacao): link externo da gaiola expira em 24h (endurecimento)
 

@@ -6,7 +6,20 @@
 
 ---
 
-## 2026-11-27 — ESCOL — Pedidos despachados por ERP externo presos em "Separar Pedidos" — ✅ corrigido (código), ⏳ NÃO deployado
+## 2026-11-27 — ESCOL — Pedidos despachados por ERP externo presos em "Separar Pedidos" — ✅ EM PRODUÇÃO (commit ca383ba)
+
+**DEPLOYADO E VERIFICADO (27/11):** push dos 4 commits (ca383ba + QZ Fase 2 + link 24h + fiscal doc);
+migrations **189/190/191 rodadas** em produção (0 erro); `pm2 restart` → startup completo, `/docs` 200,
+domínio `ecommerce.madeingroup.com.br` 200; rota QZ `/api/v1/qz/certificate` no OpenAPI. **Limpeza pontual
+dos 273:** rodei o refresh+reconcile 1× → ML refresh atualizou **426**, Shopee reconciliou **9 terminais** →
+a lista "Separar Pedidos" caiu de **273 → 60** (saíram 213 já-despachados). **Os 60 restantes verificados
+LEGÍTIMOS** (amostra ML: nosso status == ML real `ready_to_ship`/`pending`; amostra Shopee: `PROCESSED` =
+`ready_to_ship` real, criados ontem — ainda não despachados, corretamente na lista). O fix recorrente
+(deployado) mantém drenado daqui pra frente, e o job ficou ~5× mais rápido (needs_refresh 2536→~423).
+As migrations do QZ (189/190) e link-24h (191) também ficaram aplicadas — essas features agora funcionam
+(QZ ainda precisa o dono ativar + confiar o cert; link-24h já ativo).
+
+**Diagnóstico (abaixo, mantido):**
 
 **Dono:** "em Logística > Separar Pedidos, alguns pedidos já foram despachados direto por outro ERP, mas no
 nosso sistema ainda constam p/ entregar. Investigue e apresente como resolver." Depois: "pode implementar 1+2,
