@@ -4,6 +4,17 @@
 
 ---
 
+## 2026-11-27 — fix(separacao): conta desativada não mostra mais pedidos a separar
+
+- **Sintoma (dono):** a conta MBS (id 41, ML, is_active=0) já desativada ainda mostrava 4 pedidos em
+  "Separar Pedidos". Causa: conta desativada não tem refresh de token e o ML devolve status vazio p/ os
+  envios antigos → o status nunca reconcilia via API. Incluí-la no refresh (fix anterior) não resolve.
+- **Fix:** `_eligibility_conditions` passa a excluir pedidos de conta `is_active=0`
+  (`or_(account_id IS NULL, account_id NOT IN (contas desativadas))` — o `or_` cobre a armadilha
+  `NULL NOT IN` = UNKNOWN do Oracle, preservando as vendas MANUAIS de account_id NULL). Afeta a lista E
+  o add_orders_to_cart. Verificado na produção: lista 63→59 (saem exatamente os 4 da MBS; 1 venda manual
+  preservada).
+
 ## 2026-11-27 — fix(sync): pedidos despachados por ERP externo ficavam presos em "Separar Pedidos"
 
 - **Sintoma:** 273 pedidos na tela "Separar Pedidos" já estavam entregues no marketplace (despachados

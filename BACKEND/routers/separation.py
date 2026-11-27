@@ -226,6 +226,18 @@ def _eligibility_conditions() -> list:
         ),
         Order.status.notin_(_STATUS_DONE),
         Order.picking_cart_id == None,  # noqa: E711 — ainda não está em gaiola
+        # Conta DESATIVADA (is_active=0) não mostra pedidos a separar — o galpão não despacha mais por
+        # ela e o status não é reconciliável (token sem refresh; o ML devolve status vazio). Pedido
+        # MANUAL (account_id NULL) NÃO é afetado — o `or_` cobre a armadilha `NULL NOT IN (...)` =
+        # UNKNOWN do Oracle, que senão esconderia as vendas manuais.
+        or_(
+            Order.account_id == None,  # noqa: E711 — venda manual
+            Order.account_id.notin_(
+                select(MarketplaceAccount.id).where(
+                    MarketplaceAccount.is_active == False  # noqa: E712
+                )
+            ),
+        ),
     ]
 
 

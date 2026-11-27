@@ -6,6 +6,19 @@
 
 ---
 
+## 2026-11-27 — ESCOL — Conta DESATIVADA (MBS) ainda mostrava pedidos a separar — ✅ corrigido
+
+**Dono:** "a conta MBS que já está desativada ainda apresenta pedidos a separar." MBS = conta 41 (ML,
+is_active=0, is_deleted=0, token presente). Tinha 4 pedidos `ready_to_ship` na lista. Investiguei: o token
+não dá 401, mas o **ML devolve status VAZIO** p/ esses envios antigos (conta desativada, sem refresh de
+token) → o refresh não consegue reconciliar via API. Incluir a conta no refresh (fix anterior) não resolve.
+
+**Fix:** `_eligibility_conditions` (separation.py) exclui pedidos de conta `is_active=0`:
+`or_(account_id IS NULL, account_id NOT IN (SELECT id FROM marketplace_accounts WHERE is_active=0))`. O
+`or_` cobre a armadilha Oracle `NULL NOT IN (...)` = UNKNOWN (senão esconderia as vendas MANUAIS, que têm
+account_id NULL). Afeta a lista E o add_orders_to_cart. **Verificado na produção (read-only):** lista 63→59,
+saem exatamente os 4 da MBS, 1 venda manual preservada, nenhuma outra conta desativada afetada. Deploy abaixo.
+
 ## 2026-11-27 — ESCOL — Pedidos despachados por ERP externo presos em "Separar Pedidos" — ✅ EM PRODUÇÃO (commit ca383ba)
 
 **DEPLOYADO E VERIFICADO (27/11):** push dos 4 commits (ca383ba + QZ Fase 2 + link 24h + fiscal doc);
