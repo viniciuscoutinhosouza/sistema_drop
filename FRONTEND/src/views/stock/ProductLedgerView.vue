@@ -47,6 +47,11 @@
               <button type="button" class="btn" :class="anchor === 'inicio' ? 'btn-primary' : 'btn-outline-primary'" @click="setAnchor('inicio')">Desde o início</button>
               <button type="button" class="btn" :class="anchor === 'baseline' ? 'btn-primary' : 'btn-outline-primary'" @click="setAnchor('baseline')" title="A partir do último inventário Baseline de cada estoque">Desde inventário baseline</button>
             </div>
+            <button type="button" class="btn btn-sm mr-2" :class="fullHistory ? 'btn-info' : 'btn-outline-info'"
+                    @click="toggleFullHistory"
+                    title="Ignora o PISO do inventário baseline — mostra TODA a história (compra inicial, remessas, vendas antigas). O saldo final continua o mesmo.">
+              <i class="fas" :class="fullHistory ? 'fa-eye' : 'fa-eye-slash'"></i> Histórico completo
+            </button>
             <button v-if="selected" class="btn btn-sm btn-outline-secondary" @click="loadLedger" title="Recarregar"><i class="fas fa-sync-alt"></i></button>
             <button v-if="selected && selected.product_type === 'pg' && selected.is_composite"
                     class="btn btn-sm btn-outline-warning ml-2" @click="disassemble"
@@ -78,7 +83,82 @@
         </div>
         <small class="text-muted">
           Âncora: {{ anchor === 'baseline' ? 'desde inventário baseline' : 'desde o início' }}
+          <span v-if="fullHistory"> · histórico completo</span>
         </small>
+      </div>
+
+      <!-- RESUMO CONSOLIDADO (o "bater o olho") -->
+      <div v-if="summary" class="card border-success">
+        <div class="card-header bg-success">
+          <h3 class="card-title mb-0 text-white"><i class="fas fa-clipboard-list mr-2"></i>Resumo consolidado
+            <span v-if="fullHistory" class="badge badge-light text-dark ml-2" style="font-size:10px">histórico completo</span>
+          </h3>
+        </div>
+        <div class="card-body">
+          <div class="row">
+            <!-- GALPÃO (PG) -->
+            <div v-if="summary.galpao" class="col-md-6 mb-3">
+              <h6 class="text-primary mb-2"><i class="fas fa-warehouse mr-1"></i>Galpão (PG) — saldo <strong>{{ summary.galpao.saldo }}</strong>
+                <span v-if="summary.galpao.reservado" class="text-warning small">(reservado {{ summary.galpao.reservado }})</span></h6>
+              <table class="table table-sm mb-1" style="font-size:13px">
+                <tbody>
+                  <tr v-for="c in summary.galpao.categorias" :key="c.category">
+                    <td>{{ c.label }} <small class="text-muted">({{ c.count }})</small></td>
+                    <td class="text-right font-weight-bold" :class="c.sign > 0 ? 'text-success' : c.sign < 0 ? 'text-danger' : 'text-muted'">
+                      {{ c.sign > 0 ? '+' : c.sign < 0 ? '−' : '' }}{{ c.qty }}
+                    </td>
+                  </tr>
+                  <tr v-if="!summary.galpao.categorias.length"><td colspan="2" class="text-muted small">Sem movimentos no galpão.</td></tr>
+                </tbody>
+              </table>
+              <div v-if="summary.galpao.inventarios.length" class="small text-warning">
+                <i class="fas fa-flag mr-1"></i>Inventário(s) que resetaram o saldo:
+                <div v-for="(i, idx) in summary.galpao.inventarios" :key="idx">
+                  · {{ brDate(i.date) }} {{ i.mode }} — contou <strong>{{ i.counted }}</strong> (Δ {{ i.delta }})
+                </div>
+              </div>
+            </div>
+
+            <!-- GALPÃO CMIG (estoque próprio, raro) -->
+            <div v-for="cb in summary.galpao_cmig" :key="'scm-' + cb.cmig_id" class="col-md-6 mb-3">
+              <h6 class="mb-2" style="color:#17a2b8"><i class="fas fa-warehouse mr-1"></i>Galpão CMIG · {{ cb.cmig_name }} — saldo <strong>{{ cb.saldo }}</strong></h6>
+              <table class="table table-sm mb-1" style="font-size:13px"><tbody>
+                <tr v-for="c in cb.categorias" :key="c.category">
+                  <td>{{ c.label }} <small class="text-muted">({{ c.count }})</small></td>
+                  <td class="text-right font-weight-bold" :class="c.sign > 0 ? 'text-success' : c.sign < 0 ? 'text-danger' : 'text-muted'">{{ c.sign > 0 ? '+' : c.sign < 0 ? '−' : '' }}{{ c.qty }}</td>
+                </tr>
+              </tbody></table>
+            </div>
+
+            <!-- FULL (por CMIG/conta) -->
+            <div v-for="f in summary.full" :key="'sf-' + f.cmig_id" class="col-md-6 mb-3">
+              <h6 class="mb-2" style="color:#6f42c1"><i class="fas fa-truck-loading mr-1"></i>FULL · {{ f.cmig_name }} — saldo <strong>{{ f.saldo }}</strong></h6>
+              <div v-if="f.contas.length" class="small text-muted mb-1">
+                <span v-for="c in f.contas" :key="c.account_id" class="mr-2">{{ c.platform_username || ('conta #' + c.account_id) }}: <strong>{{ c.qty }}</strong></span>
+              </div>
+              <table class="table table-sm mb-0" style="font-size:13px"><tbody>
+                <tr v-for="c in f.categorias" :key="c.category">
+                  <td>{{ c.label }} <small class="text-muted">({{ c.count }})</small></td>
+                  <td class="text-right font-weight-bold">{{ c.qty }}</td>
+                </tr>
+              </tbody></table>
+            </div>
+          </div>
+
+          <!-- TOTAL -->
+          <div class="alert alert-light border mb-0 d-flex justify-content-between align-items-center">
+            <strong><i class="fas fa-equals mr-1"></i>Saldo total</strong>
+            <span style="font-size:14px">
+              Galpão <strong>{{ summary.total.galpao }}</strong>
+              <span v-if="summary.total.galpao_cmig"> + CMIG <strong>{{ summary.total.galpao_cmig }}</strong></span>
+              + FULL <strong>{{ summary.total.full }}</strong>
+              = <strong class="text-success" style="font-size:16px">{{ summary.total.geral }}</strong>
+            </span>
+          </div>
+          <p class="text-muted small mb-0 mt-2" v-if="!fullHistory">
+            <i class="fas fa-info-circle mr-1"></i>Não achou a compra inicial? Ligue <strong>Histórico completo</strong> acima — o inventário baseline esconde o que é anterior a ele.
+          </p>
+        </div>
       </div>
 
       <!-- GALPÃO PG -->
@@ -205,8 +285,10 @@ let searchTimer = null
 
 const selected = ref(null)      // { product_type, product_id, sku, name, cmig_name }
 const anchor = ref('inicio')
+const fullHistory = ref(false)  // ignora o piso do inventário baseline (mostra toda a história)
 const loading = ref(false)
 const ledger = ref(null)
+const summary = ref(null)       // resumo consolidado por categoria (/stock/resumo)
 
 const selectedLabel = computed(() => {
   if (!selected.value) return ''
@@ -255,6 +337,11 @@ function setAnchor(a) {
   if (selected.value) loadLedger()
 }
 
+function toggleFullHistory() {
+  fullHistory.value = !fullHistory.value
+  if (selected.value) loadLedger()
+}
+
 async function disassemble() {
   const s = selected.value
   if (!s) return
@@ -275,12 +362,16 @@ async function loadLedger() {
   if (!selected.value) return
   loading.value = true
   ledger.value = null
+  summary.value = null
+  const { product_type, product_id } = selected.value
+  const params = { anchor: anchor.value, full_history: fullHistory.value }
   try {
-    const { data } = await api.get(
-      `/stock/ledger/${selected.value.product_type}/${selected.value.product_id}`,
-      { params: { anchor: anchor.value } },
-    )
-    ledger.value = data
+    const [led, res] = await Promise.all([
+      api.get(`/stock/ledger/${product_type}/${product_id}`, { params }),
+      api.get(`/stock/resumo/${product_type}/${product_id}`, { params: { full_history: fullHistory.value } }),
+    ])
+    ledger.value = led.data
+    summary.value = res.data
   } catch (e) {
     toast.error(e.response?.data?.detail || 'Erro ao carregar o extrato.')
   } finally {

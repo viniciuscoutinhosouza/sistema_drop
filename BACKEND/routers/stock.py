@@ -1119,7 +1119,7 @@ async def product_ledger(
     )
 
 
-@router.get("/summary/{product_type}/{product_id}")
+@router.get("/resumo/{product_type}/{product_id}")
 async def product_stock_summary(
     product_type: str,
     product_id: int,
