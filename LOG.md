@@ -4,6 +4,20 @@
 
 ---
 
+## 2026-12-01 — fix(fiscal): auto-emissão não abandona pedido preso na lane pela idade
+
+- **Sintoma (dono):** venda 2000019385460248 (#14477, 06/11) não emitiu NF-e automática. Causa: ficou
+  presa em `auto_fiscal_status='emitting'` (armada antes de o dono ligar `nfe_auto_emit` ~11/11 →
+  `process_order` retornava cedo sem emitir; `attempts=0`) **E** o job `run_auto_fiscal` filtrava
+  `created_at >= hoje-15d` → após 15 dias o job parava de olhá-la = sem NF-e pra sempre. 2 pedidos assim
+  (#14477, #10140).
+- **Fix:** removida a janela de 15 dias — `emitting`/`emitted` é LANE ATIVA (não histórico); o pedido só
+  sai dela ao terminalizar (`done`/`error`, teto `_MAX_ATTEMPTS`). Lane é pequena/transitória. Adicionado
+  `ORDER BY created_at ASC` + `LIMIT 200` (FIFO + salvaguarda de volume por tick).
+- Trio: 0 CRITICAL/HIGH. Sem risco de emissão em massa (lane inteira = 2 pedidos) nem de duplicar
+  (claim atômico + guard de unicidade + dedupe ML 10040). Follow-up (não-bloqueante): terminalizar o
+  no-op de `nfe_auto_emit` desligado; emenda curta ao ADR-0041.
+
 ## 2026-11-27 — fix(separacao): conta desativada não mostra mais pedidos a separar
 
 - **Sintoma (dono):** a conta MBS (id 41, ML, is_active=0) já desativada ainda mostrava 4 pedidos em

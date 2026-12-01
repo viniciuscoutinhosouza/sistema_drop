@@ -11,7 +11,6 @@ a emissão é o gargalo que o dono quer imediato. A convergência de `nfe_status
 """
 
 import logging
-from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -21,26 +20,32 @@ from tasks._job_wrapper import tracked_job
 
 logger = logging.getLogger(__name__)
 
-# Janela: pedido fica pouco tempo na lane (emite em minutos/horas). Varrer histórico seria inútil.
-_JANELA_DIAS = 15
-
 
 async def run_auto_fiscal():
     async with tracked_job("auto_fiscal") as result:
         from services.auto_fiscal_dispatch import process_order
 
         stats = {"checked": 0, "advanced": 0, "errors": 0}
-        desde = datetime.now(UTC) - timedelta(days=_JANELA_DIAS)
 
         async with task_db() as db:
+            # SEM janela de data: `emitting`/`emitted` são a LANE ATIVA (não histórico) — um pedido só
+            # sai dela ao TERMINALIZAR (`done`/`error`/NF-e autorizada). Uma janela por `created_at`
+            # ABANDONAVA pedidos presos na lane (ex.: armados antes de ligar `nfe_auto_emit`, ou claim
+            # órfão por restart): depois de N dias o job parava de olhá-los e ficavam sem NF-e pra
+            # sempre. A lane se auto-limita (é pequena e transitória); o teto de tentativas
+            # (`_MAX_ATTEMPTS` em `_do_emit`) garante a terminalização, então varrer tudo é barato e seguro.
+            # FIFO + teto por tick: sem a janela de data, este é o único limite de cardinalidade.
+            # Processa os mais ANTIGOS primeiro (resgata os presos) e, se um incidente empilhar a lane,
+            # trata em lotes ao longo de vários ticks em vez de uma rajada contra a SEFAZ/Faturador.
             orders = list(
                 (
                     await db.execute(
                         select(Order).where(
                             Order.auto_fiscal_status.in_(("emitting", "emitted")),
                             Order.status != "cancelled",
-                            Order.created_at >= desde,
                         )
+                        .order_by(Order.created_at.asc())
+                        .limit(200)
                     )
                 )
                 .scalars()
