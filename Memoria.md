@@ -72,10 +72,18 @@ estoque, incl. 505); **48 com perda** (−8436 un total). Top: EQUIPO 25370 (−
 zerados são os suspeitos de contagem errada/incompleta. **Esse inventário é a causa-raiz geral do erro de
 estoque.** Pendente do dono: decidir se refaz a contagem (novo inventário de ajuste com os números reais).
 
-**FOLLOW-UP (próxima sessão):** (1) **modo "histórico completo"** no extrato/resumo — replay IGNORANDO o
-baseline (p/ mostrar a compra e toda a história; o saldo canônico continua respeitando o baseline, mas a
-LEITURA mostra tudo); (2) trio completo na implementação; (3) Fase 2 (extrato navegável por escopo) + Fase 4
-(tela Vue); (4) ajustar o inventário 17/11 (os 22 zerados + 48) com o dono.
+**MODO "HISTÓRICO COMPLETO" — ✅ FEITO (commits 3497754 + 018b182, EM PRODUÇÃO):** `full_history=true` nos
+endpoints `/stock/summary` e `/stock/ledger` ANULA o piso do baseline → mostra TODA a história (o baseline
+vira linha de RESET no walk, então o saldo FINAL continua canônico; só a LEITURA mostra tudo). Provado no
+505: com full_history aparece **Compra 100 + Remessa ao FULL 92 + Venda local 34 + Retorno simbólico 91**;
+saldo −3 idêntico nos dois modos (zero regressão). Trio na implementação: **0 CRITICAL/HIGH**; ADR conforme
+(só leitura, saldo canônico intacto, RBAC herdado do ledger); MEDIUM corrigido (resumo soma qty_to_pg/
+qty_to_cmig do pedido, não o bruto — evita superestimar venda local em split PG↔CMIG).
+
+**FOLLOW-UP (próxima sessão):** (1) **Fase 2** — extrato navegável por escopo (tela que lista os movimentos
+classificados, com seletor Galpão/CMIG e toggle "histórico completo"); (2) **Fase 4** — tela Vue do resumo
++ do extrato; (3) **ajustar o inventário 17/11** com o dono (os 22 zerados + 48 com perda = −8436 un — refazer
+a contagem com os números reais via novo inventário de ajuste).
 
 ---
 
