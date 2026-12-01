@@ -4,6 +4,17 @@
 
 ---
 
+## 2026-12-01 — fix(fiscal): IE isento do destinatário quebrava schema NF-e 4.00 (cStat 225)
+
+- **Sintoma:** #14477 (comprador CNPJ isento) rejeitado pela SEFAZ com cStat 225 "Falha no Schema XML".
+  Regenerei o XML: `<dest>` saía com `<indIEDest>2</indIEDest><IE>ISENTO</IE>`.
+- **Causa:** na NF-e 4.00 o IE do destinatário é `TIe=[0-9]{0,14}` (só dígitos); "ISENTO" (válido na 3.10)
+  foi removido → viola o schema. indIEDest=2 (isento)/9 (não-contribuinte) devem OMITIR a tag.
+- **Fix** (`xml_builder._montar_dest`, commit 027d10d): `<IE>` só para indIEDest=1 (IE numérico); 2/9 omitem.
+  Byte-idêntico p/ CPF/contribuinte que já autorizavam (ADR-0028); quality-guardian 0 crít/alto.
+- **Verificado em produção:** re-emiti o #14477 → **AUTORIZADO cStat 100, série 1 nº 204**. Beneficia todo
+  comprador CNPJ isento (antes todos dariam 225). (ML recusou o invoice_data por o pedido ser antigo — não-fiscal.)
+
 ## 2026-12-01 — fix(fiscal): auto-emissão não abandona pedido preso na lane pela idade
 
 - **Sintoma (dono):** venda 2000019385460248 (#14477, 06/11) não emitiu NF-e automática. Causa: ficou

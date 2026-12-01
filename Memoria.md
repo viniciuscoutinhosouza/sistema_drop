@@ -32,9 +32,18 @@ unicidade + dedupe ML 10040). Deploy verificado (startup, /docs 200).
   número em loop — linhas 271/315). **Também apareceram avisos de FEFO/estoque NEGATIVO** (pg/239 pedido
   14477; pg/171 −32, pg/165 −49 pedido 10140) — ligados ao problema de estoque já em aberto (inventário 17/11).
 
-**FOLLOW-UP (próxima sessão):** (1) investigar o cStat 225 do #14477 — pinpoint do campo do destinatário
-CNPJ no XML gerado (razão social/IE/indIEDest) e re-emitir após corrigir; (2) terminalizar o no-op de
-`nfe_auto_emit` desligado (hoje fica invisível na lane); (3) emenda curta ao ADR-0041 (remoção da janela).
+**cStat 225 do #14477 — ✅ RESOLVIDO (commit 027d10d, EM PRODUÇÃO):** causa = destinatário **CNPJ isento**
+emitia `<indIEDest>2</indIEDest><IE>ISENTO</IE>`. Na **NF-e 4.00 o IE do destinatário é TIe=[0-9]{0,14}
+(só dígitos)** — "ISENTO" (literal da 3.10) NÃO passa no schema → cStat 225. Fix em `xml_builder._montar_dest`:
+a tag `<IE>` só vai para `indIEDest=1` (contribuinte, IE numérico); isento(2)/não-contribuinte(9) **omitem**
+a tag. Byte-idêntico p/ CPF/contribuinte que já autorizavam (ADR-0028); quality-guardian 0 crít/alto.
+**Re-emitido em produção: #14477 AUTORIZADO (cStat 100, série 1 nº 204)** — provado ponta-a-ponta. (Aviso
+não-fiscal: o ML recusou o `invoice_data` — "shipment status wrong" — por o pedido ser antigo; a NF-e é
+válida, só não religa a etiqueta no ML.) Flag `auto_fiscal` limpo p/ 'done'. **Esse fix beneficia TODO
+comprador CNPJ isento** (antes todos dariam 225).
+
+**FOLLOW-UP (próxima sessão):** (1) terminalizar o no-op de `nfe_auto_emit` desligado (hoje fica invisível
+na lane); (2) emenda curta ao ADR-0041 (remoção da janela) + ADR-0015/0028 (IE isento 4.00).
 
 ---
 
