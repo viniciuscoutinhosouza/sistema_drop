@@ -104,13 +104,24 @@ def category_meta(category: str) -> dict:
 
 
 # ── Fase 3 — RESUMO consolidado por produto ──────────────────────────────────
-def _summarize_local(block: dict) -> list[dict]:
-    """Soma por categoria os movimentos LOCAIS (razao.movements) de um bloco galpão."""
+def _event_qty(mv: dict, pg: bool) -> int:
+    """Quantidade que EFETIVAMENTE afeta ESTE bloco. Para pedido de família PG↔CMIG com split, o que
+    debita o PG é `qty_to_pg` (overflow) e o CMIG é `qty_to_cmig` — somar o `qty` bruto superestimaria
+    a venda local nos dois blocos. Fallback ao `qty` quando não há split (NF-e/inventário/ajuste)."""
+    if mv.get("source") == "order":
+        split = int((mv.get("qty_to_pg") if pg else mv.get("qty_to_cmig")) or 0)
+        if split:
+            return split
+    return int(mv.get("qty") or 0)
+
+
+def _summarize_local(block: dict, pg: bool) -> list[dict]:
+    """Soma por categoria os movimentos LOCAIS (razao.movements) de um bloco galpão (PG ou CMIG)."""
     cats: dict[str, dict] = {}
     for mv in (block.get("razao") or {}).get("movements", []) or []:
         cat = classify_local_event(mv)
         c = cats.setdefault(cat, {**category_meta(cat), "qty": 0, "count": 0})
-        c["qty"] += int(mv.get("qty") or 0)
+        c["qty"] += _event_qty(mv, pg)
         c["count"] += 1
     # ordem estável: entradas, saídas, informativos
     return sorted(cats.values(), key=lambda c: (-c["sign"], c["category"]))
@@ -151,14 +162,14 @@ async def build_stock_summary(
             "product_id": gb["product_id"], "sku": gb["sku"], "title": gb["title"],
             "saldo": razao.get("calculated_balance"),
             "reservado": card.get("reserved_quantity"),
-            "categorias": _summarize_local(gb),
+            "categorias": _summarize_local(gb, pg=True),
             "inventarios": _inventories(gb),
         }
 
     # CMIG com estoque PRÓPRIO (não-FULL) — raro, mas incluído p/ não divergir do ledger.
     galpao_cmig = []
     for cb in groups.get("galpao_cmig", []) or []:
-        cats = _summarize_local(cb)
+        cats = _summarize_local(cb, pg=False)
         if not any(c["qty"] for c in cats) and not _inventories(cb):
             continue  # espelho FULL sem movimento local próprio → omite
         razao = cb.get("razao") or {}
