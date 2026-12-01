@@ -263,6 +263,7 @@ async def build_product_ledger(
     anchor: str = "inicio",
     start_date: _date | None = None,
     end_date: _date | None = None,
+    full_history: bool = False,
 ) -> dict:
     if not (is_global(current_user) or is_galpao(current_user) or is_conta(current_user)):
         raise HTTPException(status_code=403, detail="Permissão insuficiente")
@@ -311,7 +312,8 @@ async def build_product_ledger(
         if use_baseline:
             sd = pg_baseline
         razao = await build_movements_response(
-            product=pg, product_type="pg", db=db, start_date=sd, end_date=end_date
+            product=pg, product_type="pg", db=db, start_date=sd, end_date=end_date,
+            full_history=full_history,
         )
         var_labels = await _variant_keys_pg(db, pg.id)
         op = await _operational_movements(
@@ -353,7 +355,8 @@ async def build_product_ledger(
         if use_baseline:
             sd = cmig_baseline
         razao = await build_movements_response(
-            product=c, product_type="cmig", db=db, start_date=sd, end_date=end_date
+            product=c, product_type="cmig", db=db, start_date=sd, end_date=end_date,
+            full_history=full_history,
         )
         var_labels = await _variant_keys_cmig(db, c.id)
         op = await _operational_movements(

@@ -1097,6 +1097,9 @@ async def product_ledger(
     anchor: str = Query("inicio", regex="^(inicio|baseline)$"),
     start_date: _date | None = Query(None, description="Início do período (sobrepõe a âncora)"),
     end_date: _date | None = Query(None, description="Fim do período (inclusivo)"),
+    full_history: bool = Query(
+        False, description="Ignora o piso do inventário baseline — mostra toda a história."
+    ),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -1112,7 +1115,7 @@ async def product_ledger(
 
     return await build_product_ledger(
         db, current_user, product_type, product_id,
-        anchor=anchor, start_date=start_date, end_date=end_date,
+        anchor=anchor, start_date=start_date, end_date=end_date, full_history=full_history,
     )
 
 
@@ -1120,6 +1123,11 @@ async def product_ledger(
 async def product_stock_summary(
     product_type: str,
     product_id: int,
+    full_history: bool = Query(
+        False,
+        description="Ignora o PISO do inventário baseline e mostra TODA a história (compra inicial, "
+        "remessas e vendas antigas). O saldo final continua canônico; só a leitura mostra tudo.",
+    ),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -1131,4 +1139,6 @@ async def product_stock_summary(
         raise HTTPException(status_code=400, detail="product_type inválido (use pg|cmig)")
     from services.stock_statement import build_stock_summary
 
-    return await build_stock_summary(db, current_user, product_type, product_id)
+    return await build_stock_summary(
+        db, current_user, product_type, product_id, full_history=full_history,
+    )

@@ -127,7 +127,9 @@ def _inventories(block: dict) -> list[dict]:
     ]
 
 
-async def build_stock_summary(db, current_user, product_type: str, product_id: int) -> dict:
+async def build_stock_summary(
+    db, current_user, product_type: str, product_id: int, *, full_history: bool = False,
+) -> dict:
     """RESUMO consolidado por produto (o "bater o olho"): bloco GALPÃO (PG) + blocos FULL por
     CMIG/conta + TOTAL. Reusa `stock_ledger.build_product_ledger` (família PG↔CMIG, FULL por conta
     canônico, âncora de inventário, RBAC) — só CLASSIFICA e SOMA. Saldos vêm dos calculadores
@@ -135,7 +137,9 @@ async def build_stock_summary(db, current_user, product_type: str, product_id: i
     RETORNO_SIMBOLICO fica com sinal 0 (ciclo fiscal FULL) — não infla o fluxo físico do galpão."""
     from services.stock_ledger import build_product_ledger
 
-    ledger = await build_product_ledger(db, current_user, product_type, product_id)
+    ledger = await build_product_ledger(
+        db, current_user, product_type, product_id, full_history=full_history,
+    )
     groups = ledger.get("groups", {})
 
     galpao = None

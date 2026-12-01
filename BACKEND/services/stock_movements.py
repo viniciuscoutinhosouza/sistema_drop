@@ -123,6 +123,7 @@ async def build_movements_response(
     db: AsyncSession,
     start_date: _date | None,
     end_date: _date | None,
+    full_history: bool = False,
 ) -> dict:
     is_pg = product_type == "pg"
 
@@ -255,6 +256,13 @@ async def build_movements_response(
     ]
     _floor_ev = max(_baseline_invs, key=lambda e: e.date) if _baseline_invs else None
     _floor_date = _floor_ev.date if _floor_ev else None
+    # MODO HISTÓRICO COMPLETO: anula o PISO do baseline — mostra TODA a história (compra inicial,
+    # remessas e vendas antigas que o baseline esconderia). O saldo começa do zero e o baseline vira
+    # uma linha de RESET quando alcançado (o walk aplica `inventory_mode=='baseline'` abaixo), então o
+    # saldo FINAL continua batendo com o canônico; só a LEITURA passa a mostrar tudo.
+    if full_history:
+        _floor_ev = None
+        _floor_date = None
 
     # NF de SAÍDA vinculada ao pedido — exibida NA LINHA do pedido (a NFe-out vinculada a pedido
     # não vira evento próprio: invoice_linked_to_order a exclui do replay → sem duplicação).
