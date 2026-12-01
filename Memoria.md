@@ -47,7 +47,39 @@ na lane); (2) emenda curta ao ADR-0041 (remoção da janela) + ADR-0015/0028 (IE
 
 ---
 
-## 2026-11-27 — ESCOL — Extrato de estoque por ESCOPO (PG × CMIG/FULL) + resumo por produto — 🔜 A IMPLEMENTAR (investigação feita; CONTINUAR em outra sessão)
+## 2026-12-01 — ESCOL — Extrato de estoque Fase 1+3 + auditoria do inventário 17/11 — ✅ EM PRODUÇÃO (parcial; falta modo "histórico completo")
+
+**Fase 1+3 implementadas e deployadas (commit 4f67f45):**
+- **Fase 1** `services/stock_statement.py`: taxonomia (COMPRA|DEVOLUCAO_FISICA|RETORNO_FISICO|VENDA_LOCAL|
+  REMESSA_FULL|VENDA_FULL|RETORNO_SIMBOLICO|INVENTARIO|AJUSTE) + `classify_local_event` (por
+  `Invoice.purpose`/`natureza`, CFOP desempate) + `classify_full_movement`. `StockEvent` ganhou
+  `invoice_purpose`/`invoice_natureza` (carimbados nos fetchers de `stock_history`).
+- **Fase 3** `build_stock_summary` (no mesmo arquivo): consome `stock_ledger.build_product_ledger`
+  (família PG↔CMIG, FULL por conta canônico, RBAC) e só classifica/soma. RETORNO_SIMBOLICO sinal 0 (não
+  infla galpão). Endpoint `GET /api/v1/stock/summary/{product_type}/{product_id}` (espelha /ledger).
+- consistency-auditor (no PLANO) pegou o CRÍTICO certo: **reusar `build_product_ledger`** em vez de
+  reinventar + classificar por `purpose`. Incorporado.
+- **Verificado no SKU 505 ao vivo:** resumo legível — Galpão (venda local + inventário 17/11 destacado) +
+  FULL (enviado 92, vendido 40, retorno simbólico 91, saldo 1). TOTAL galpão −3 / full 1.
+
+**🔑 DIAGNÓSTICO-CHAVE (a raiz do "não acho a primeira compra"):** o replay canônico aplica o **floor do
+inventário baseline** — tudo ANTES do baseline de 17/11 é DESCARTADO. Confirmado: `build_product_ledger`
+pg/248 com `anchor=inicio` devolve só 5 movimentos (todos pós-17/11); a **compra de 01/07, remessas e
+vendas antigas somem**. O resumo (reusa o replay) herda isso. **É o baseline 17/11 que apaga o histórico.**
+
+**Auditoria do inventário 121 (17/11, baseline, galpão 1):** 754 itens; **22 ZERADOS** (contou 0 tendo
+estoque, incl. 505); **48 com perda** (−8436 un total). Top: EQUIPO 25370 (−3525), SERINGA (−2145). Os 22
+zerados são os suspeitos de contagem errada/incompleta. **Esse inventário é a causa-raiz geral do erro de
+estoque.** Pendente do dono: decidir se refaz a contagem (novo inventário de ajuste com os números reais).
+
+**FOLLOW-UP (próxima sessão):** (1) **modo "histórico completo"** no extrato/resumo — replay IGNORANDO o
+baseline (p/ mostrar a compra e toda a história; o saldo canônico continua respeitando o baseline, mas a
+LEITURA mostra tudo); (2) trio completo na implementação; (3) Fase 2 (extrato navegável por escopo) + Fase 4
+(tela Vue); (4) ajustar o inventário 17/11 (os 22 zerados + 48) com o dono.
+
+---
+
+## 2026-11-27 — ESCOL — Extrato de estoque por ESCOPO (PG × CMIG/FULL) + resumo por produto — 🔜 (superado pela entrada 2026-12-01 acima)
 
 **Dono:** erro de estoque que ele não consegue identificar; exemplo **SKU 505** ("Puxador Barra V Larga
 Pulley"). Ele acha que tem ~29 peças, mas o extrato de movimentação não deixa entender o que aconteceu —
