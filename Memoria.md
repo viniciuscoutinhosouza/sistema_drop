@@ -6,6 +6,38 @@
 
 ---
 
+## 2026-12-01 — ESCOL — Auto-emissão NF-e: pedido preso na lane abandonado pela janela de 15 dias — ✅ EM PRODUÇÃO (commit 6c4b759)
+
+**Dono:** venda **2000019385460248 (#14477, 06/11)** não emitiu NF-e automática — "será por ser de 06/11?".
+
+**Diagnóstico (produção):** #14477 ficou preso em `auto_fiscal_status='emitting'` com `attempts=0`. Dois
+motivos em cadeia: (1) `process_order` (auto_fiscal_dispatch.py:350) **retorna cedo se `not account.
+nfe_auto_emit`** — o dono só ligou o auto ~11/11, então pedidos já armados ficavam parados sem emitir nem
+errar; (2) o job `run_auto_fiscal` filtrava **`created_at >= hoje-15d`** → após 15 dias parava de olhar o
+pedido = sem NF-e pra sempre. **A intuição do dono (a data) estava certa.** Lane inteira (qualquer idade) =
+só **2 pedidos**: #14477 e #10140.
+
+**Fix (commit 6c4b759, EM PRODUÇÃO):** removida a janela de 15 dias de `tasks/auto_fiscal.py` — `emitting`/
+`emitted` é LANE ATIVA (não histórico); sai só ao terminalizar (`done`/`error`, teto `_MAX_ATTEMPTS`).
+Adicionado `ORDER BY created_at ASC` + `LIMIT 200` (FIFO + teto por tick — única salvaguarda de volume sem
+a janela). Trio: 0 CRITICAL/HIGH (sem emissão em massa — lane=2; sem duplicação — claim atômico + guard de
+unicidade + dedupe ML 10040). Deploy verificado (startup, /docs 200).
+
+**Emissão dos 2 (autorizada pelo dono, controlada, SEFAZ produção):**
+- **#10140 → AUTORIZADA** ✓ (invoice 11180, série 1 nº 203, cStat 100).
+- **#14477 → REJEITADA** ⚠️ **cStat 225 "Falha no Schema XML do lote"** (invoice 11179, série 1 nº 202
+  QUEIMADO). **Causa provável: é comprador CNPJ** (Frank Ribeiro) — #10140 (CPF) passou, #14477 (CNPJ) não →
+  o bloco do destinatário CNPJ (razão social/IE/indIEDest) provavelmente viola o schema 4.00 na emissão
+  própria ML. O `_do_finalize` detecta 'rejected' → vira `error` no próximo tick (NÃO re-emite/queima
+  número em loop — linhas 271/315). **Também apareceram avisos de FEFO/estoque NEGATIVO** (pg/239 pedido
+  14477; pg/171 −32, pg/165 −49 pedido 10140) — ligados ao problema de estoque já em aberto (inventário 17/11).
+
+**FOLLOW-UP (próxima sessão):** (1) investigar o cStat 225 do #14477 — pinpoint do campo do destinatário
+CNPJ no XML gerado (razão social/IE/indIEDest) e re-emitir após corrigir; (2) terminalizar o no-op de
+`nfe_auto_emit` desligado (hoje fica invisível na lane); (3) emenda curta ao ADR-0041 (remoção da janela).
+
+---
+
 ## 2026-11-27 — ESCOL — Extrato de estoque por ESCOPO (PG × CMIG/FULL) + resumo por produto — 🔜 A IMPLEMENTAR (investigação feita; CONTINUAR em outra sessão)
 
 **Dono:** erro de estoque que ele não consegue identificar; exemplo **SKU 505** ("Puxador Barra V Larga
