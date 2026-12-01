@@ -80,10 +80,18 @@ saldo −3 idêntico nos dois modos (zero regressão). Trio na implementação: 
 (só leitura, saldo canônico intacto, RBAC herdado do ledger); MEDIUM corrigido (resumo soma qty_to_pg/
 qty_to_cmig do pedido, não o bruto — evita superestimar venda local em split PG↔CMIG).
 
-**FOLLOW-UP (próxima sessão):** (1) **Fase 2** — extrato navegável por escopo (tela que lista os movimentos
-classificados, com seletor Galpão/CMIG e toggle "histórico completo"); (2) **Fase 4** — tela Vue do resumo
-+ do extrato; (3) **ajustar o inventário 17/11** com o dono (os 22 zerados + 48 com perda = −8436 un — refazer
-a contagem com os números reais via novo inventário de ajuste).
+**FASE 2/4 — ✅ FEITA (commit 3158fa6, EM PRODUÇÃO):** a tela **Extrato de Movimentação** (`ProductLedgerView.vue`,
+rota `estoque/movimentacao`, já existia consumindo `/stock/ledger`) ganhou: (a) card **"Resumo consolidado"**
+no topo (galpão + CMIG + FULL por conta + TOTAL, por categoria classificada, inventários destacados)
+consumindo `/stock/resumo/{type}/{id}`; (b) toggle **"Histórico completo"** (full_history) passado a /ledger
+e /resumo. Endpoint renomeado `/stock/summary/{type}/{id}` → **`/stock/resumo/{type}/{id}`** (evita clash com
+o `/stock/summary?search=` da busca de produto). Deploy: git pull + pm2 restart + `npm run build` no servidor
+(dist servido por nginx); docs 200, rota no OpenAPI, domínio 200. `npm run build` local OK.
+
+**FOLLOW-UP (próxima sessão):** (1) **ajustar o inventário 17/11** com o dono (os 22 zerados + 48 com perda =
+−8436 un — refazer a contagem via novo inventário de ajuste); (2) opcional: classificar também cada LINHA do
+extrato (hoje o resumo dá os totais; as tabelas de razão/trilha mostram os movimentos sem o rótulo de
+categoria); (3) exercitar a tela no navegador do dono (não testável no DEV sem browser/sessão).
 
 ---
 
