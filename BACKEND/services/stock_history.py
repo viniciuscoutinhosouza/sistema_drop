@@ -70,6 +70,10 @@ class StockEvent:
     invoice_serie: int | None = None
     invoice_status: str | None = None
     cfop: str | None = None  # CFOP do item (nfe_in/nfe_out) — exibido no extrato
+    # Finalidade/natureza da NF-e (fonte CANÔNICA p/ classificar o movimento — compra × remessa ×
+    # retorno simbólico × devolução; o stock_calculator já usa `purpose`). Carimbados pelos fetchers.
+    invoice_purpose: str | None = None       # venda | compra | remessa | retorno | devolucao
+    invoice_natureza: str | None = None      # ex.: "Retorno Simbólico" distingue simbólico × físico
     # source='order': modalidade de envio da venda (full | flex | agencia | correios…) e a NF de
     # SAÍDA vinculada (para mostrar na MESMA linha do pedido, sem duplicar como evento separado —
     # a NFe-out vinculada a pedido não gera evento próprio: invoice_linked_to_order a exclui).
@@ -204,6 +208,8 @@ async def _fetch_nfe_events_for_cmig_product(
                 invoice_serie=inv.serie,
                 invoice_status=inv.status,
                 cfop=item.cfop,
+                invoice_purpose=inv.purpose,
+                invoice_natureza=inv.natureza_operacao,
                 invoice_linked_to_order=(not is_in) and (inv.id in linked_invoice_ids),
                 person_name=person_name,
                 item_description=item.description,
@@ -500,6 +506,8 @@ async def _fetch_direct_pg_events(
                 invoice_serie=inv.serie,
                 invoice_status=inv.status,
                 cfop=item.cfop,
+                invoice_purpose=inv.purpose,
+                invoice_natureza=inv.natureza_operacao,
                 person_name=person_name,
                 item_description=item.description,
                 item_sku=item.sku,

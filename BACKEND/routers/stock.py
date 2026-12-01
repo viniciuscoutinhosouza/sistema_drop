@@ -1114,3 +1114,21 @@ async def product_ledger(
         db, current_user, product_type, product_id,
         anchor=anchor, start_date=start_date, end_date=end_date,
     )
+
+
+@router.get("/summary/{product_type}/{product_id}")
+async def product_stock_summary(
+    product_type: str,
+    product_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """RESUMO consolidado de estoque de UM produto (o "bater o olho"): bloco GALPÃO (PG) + blocos
+    FULL por CMIG/conta + TOTAL, com cada movimento CLASSIFICADO por categoria (compra, venda local,
+    remessa ao FULL, venda FULL, retorno simbólico, inventário…). Reusa o `build_product_ledger`
+    (mesma família/RBAC/saldos canônicos) — só classifica e soma. Ver services/stock_statement.py."""
+    if product_type not in ("pg", "cmig"):
+        raise HTTPException(status_code=400, detail="product_type inválido (use pg|cmig)")
+    from services.stock_statement import build_stock_summary
+
+    return await build_stock_summary(db, current_user, product_type, product_id)
