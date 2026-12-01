@@ -170,8 +170,13 @@ def _montar_dest(inf_nfe: etree._Element, dest: Cliente, ambiente: str) -> None:
     _sub(el, "xNome", nome)
     _montar_endereco(el, "enderDest", dest.endereco, dest.telefone)
     _sub(el, "indIEDest", str(dest.indicador_ie))
-    if dest.indicador_ie in (1, 2) and dest.ie:
-        _sub(el, "IE", dest.ie)
+    # NF-e 4.00: o campo IE do destinatário é TIe = [0-9]{0,14} (SÓ DÍGITOS). "ISENTO" (literal da 3.10)
+    # NÃO é válido no schema 4.00 → cStat 225 "Falha no Schema XML". A tag IE só vai para indIEDest=1
+    # (contribuinte), com IE numérico; indIEDest=2 (isento) e 9 (não contribuinte) OMITEM a tag.
+    if dest.indicador_ie == 1 and dest.ie:
+        _ie = "".join(c for c in str(dest.ie) if c.isdigit())
+        if _ie:
+            _sub(el, "IE", _ie)
     if dest.email:
         _sub(el, "email", dest.email)
 
